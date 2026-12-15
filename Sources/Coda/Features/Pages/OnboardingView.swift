@@ -143,11 +143,12 @@ struct FirstLaunchOnboarding: ViewModifier {
                 if !completed, account.hasAuthCookie || !MusicAccountManager.shared.accounts.isEmpty {
                     completed = true
                 }
-                var pending: [OnboardingView.Step] = []
-                if acceptedDisclaimer < Disclaimer.version { pending.append(.disclaimer) }
-                if !completed { pending.append(.signIn) }
-                steps = pending
-                isPresented = !pending.isEmpty
+                // Uaena: no first-launch disclaimer/agreement or guide popup;
+                // open straight into the app.
+                completed = true
+                acceptedDisclaimer = Disclaimer.version
+                steps = []
+                isPresented = false
             }
             .sheet(isPresented: $isPresented, onDismiss: { login.end() }) {
                 OnboardingView(steps: steps,
