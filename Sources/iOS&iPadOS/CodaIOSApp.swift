@@ -17,6 +17,7 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         RunLog.recordLaunch()
         LogUploader.shared.start()
         RemoteControl.shared.start()
+        UaenaDailyNotify.shared.start()
         PerformanceMonitor.shared.start()
         ShakeOrientationController.shared.activate()
         FoliaExternalDisplayController.shared.activate()
