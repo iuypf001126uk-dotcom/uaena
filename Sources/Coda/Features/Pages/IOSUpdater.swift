@@ -233,7 +233,6 @@ struct IOSUpdaterSheet: View {
         .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
         .presentationDetents([.height(360)])
-        .presentationBackground(.ultraThinMaterial)
         .interactiveDismissDisabled(updater.forcedUpdate)
     }
 
