@@ -558,6 +558,21 @@ struct SearchView: View {
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
                 } else {
+                    NavigationLink(value: Destination.xiangsheng) {
+                        HStack(spacing: 12) {
+                            XiangshengDeIcon().frame(width: 40, height: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("相声").font(Theme.Typography.sectionTitle.bold())
+                                Text("郭德纲 · 于谦").font(Theme.Typography.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            DisclosureChevron()
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.headerPress)
                     // 探索 has no separate 精选 page in any layout: browse here.
                     ExploreShelves()
                 }

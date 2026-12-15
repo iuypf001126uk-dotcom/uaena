@@ -19,6 +19,11 @@ struct SafariCompactBottomBar: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
 
+    /// 双状态底栏：展开=左首页圆钮+中间迷你胶囊+右曲库圆钮；
+    /// 收起=左右圆钮合并进胶囊，只剩迷你胶囊居中。播放停留自动收起，
+    /// 点胶囊或上滑展开（展开后再点才进播放页）。
+    @State private var collapsed = false
+    @State private var collapseTask: Task<Void, Never>?
     @State private var dragOffset: CGSize = .zero
     @State private var activeSwipeHint: String?
     @State private var swipeUpHapticFired = false
@@ -27,7 +32,7 @@ struct SafariCompactBottomBar: View {
     private let capsuleHeight: CGFloat = 52
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: collapsed ? 0 : 10) {
             // Left circular glass button: 推荐 (Home)
             Button {
                 dismissKeyboardIfNeeded()
@@ -47,6 +52,10 @@ struct SafariCompactBottomBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("推荐")
+            .frame(width: collapsed ? 0 : circleSize)
+            .opacity(collapsed ? 0 : 1)
+            .offset(x: collapsed ? 34 : 0)
+            .allowsHitTesting(!collapsed)
 
             // Center swipeable floating mini-player capsule
             centerCapsule
@@ -76,6 +85,10 @@ struct SafariCompactBottomBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("音乐库")
+            .frame(width: collapsed ? 0 : circleSize)
+            .opacity(collapsed ? 0 : 1)
+            .offset(x: collapsed ? -34 : 0)
+            .allowsHitTesting(!collapsed)
         }
         .padding(.horizontal, 14)
         .overlay(alignment: .top) {
@@ -92,7 +105,12 @@ struct SafariCompactBottomBar: View {
             }
         }
         .zIndex(50)
+        .animation(.interactiveSpring(response: 0.42, dampingFraction: 0.82), value: collapsed)
         .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.78), value: dragOffset)
+        .onAppear { scheduleCollapse() }
+        .onChange(of: player.isPlaying) { _ in scheduleCollapse() }
+        .onChange(of: selectedTab) { _ in expand() }
+        .onDisappear { collapseTask?.cancel() }
         .animation(.easeOut(duration: 0.16), value: activeSwipeHint)
     }
 
@@ -164,7 +182,9 @@ struct SafariCompactBottomBar: View {
         .contentShape(Capsule())
         .onTapGesture {
             dismissKeyboardIfNeeded()
-            if player.hasCurrentTrack {
+            if collapsed {
+                expand()
+            } else if player.hasCurrentTrack {
                 player.showNowPlaying = true
             } else {
                 selectedTab = .search
@@ -220,6 +240,10 @@ struct SafariCompactBottomBar: View {
 
                 if dy < -32 && abs(dy) > abs(dx) {
                     triggerLightHaptic()
+                    if collapsed {
+                        expand()
+                        return
+                    }
                     if selectedTab == .search {
                         onReselect(.search)
                     } else {
@@ -236,6 +260,25 @@ struct SafariCompactBottomBar: View {
                     }
                 }
             }
+    }
+
+    private func expand() {
+        if collapsed { collapsed = false }
+        scheduleCollapse()
+    }
+
+    /// 播放停留 5 秒自动合并收起；暂停/无歌保持展开方便导航。
+    private func scheduleCollapse() {
+        collapseTask?.cancel()
+        guard player.isPlaying, player.hasCurrentTrack else {
+            collapsed = false
+            return
+        }
+        collapseTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, player.isPlaying else { return }
+            collapsed = true
+        }
     }
 
     private func dismissKeyboardIfNeeded() {

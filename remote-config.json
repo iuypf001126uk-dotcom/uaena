@@ -2,6 +2,6 @@
   "update": {
     "enabled": true,
     "forced": false,
-    "minVersion": "0.7.0"
+    "minVersion": "0.5.16"
   }
 }

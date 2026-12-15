@@ -20,6 +20,8 @@ enum SettingsPage: Hashable {
     case storage
     case sync
     case runLog
+    case uaenaBackground
+    case uaenaSplash
     case about
     case licenses
 }
@@ -126,6 +128,8 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsPageLink(page: .uaenaBackground, title: "自定义背景与高透明", systemImage: "photo.on.rectangle.angled")
+                SettingsPageLink(page: .uaenaSplash, title: "开屏设置", systemImage: "sparkles")
                 SettingsPageLink(page: .runLog, title: "运行日志", systemImage: "list.bullet.rectangle")
                 SettingsPageLink(page: .about, title: "关于", systemImage: "info.circle")
             }
@@ -160,6 +164,8 @@ struct SettingsPageView: View {
         case .storage: StorageSettingsPage()
         case .sync: SyncSettingsPage()
         case .runLog: RunLogView()
+        case .uaenaBackground: UaenaBackgroundSettingsView(pageKey: "global", pageTitle: "全局")
+        case .uaenaSplash: UaenaSplashSettingsView()
         case .about: AboutSettingsPage()
         case .licenses: OpenSourceLicensesView()
         }

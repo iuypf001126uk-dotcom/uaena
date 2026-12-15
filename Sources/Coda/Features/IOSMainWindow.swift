@@ -866,6 +866,7 @@ public struct IOSMainWindow: View {
 
     public var body: some View {
         presentationRoot
+            .background { UaenaBackgroundLayer() }
             .environment(\.nowPlayingTransitionNamespace, nowPlayingTransition)
             .modifier(PlayerChromeGate { showsNowPlaying in
                 OfflinePlaybackAlert(player: player, onDownloads: { openDestination(.downloaded) }, enabled: !showsNowPlaying)
@@ -929,6 +930,7 @@ public struct IOSMainWindow: View {
                 }
             }
             .modifier(FirstLaunchOnboarding())
+            .modifier(UaenaSplashOverlay())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
             .animation(.spring(duration: 0.3), value: toasts.current)
     }

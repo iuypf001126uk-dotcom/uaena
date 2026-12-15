@@ -62,6 +62,7 @@ let package = Package(
                 // Five preset platform plugins (same packages as Uaena Music
                 // 0.6.20), installed on first launch by PluginManager.
                 .copy("Core/Plugins/BundledPlugins"),
+                .copy("Core/Player/AudioSources/CustomSource/LXFreeSources.json"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),

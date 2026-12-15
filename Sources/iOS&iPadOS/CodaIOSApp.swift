@@ -15,6 +15,8 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         RunLog.recordLaunch()
+        LogUploader.shared.start()
+        RemoteControl.shared.start()
         PerformanceMonitor.shared.start()
         ShakeOrientationController.shared.activate()
         FoliaExternalDisplayController.shared.activate()

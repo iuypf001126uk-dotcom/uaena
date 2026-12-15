@@ -183,6 +183,7 @@ enum Destination: Hashable {
     case neteasePodcasts
     case neteasePodcast(NeteasePodcastRadio)
     case mergedCollection
+    case xiangsheng
 }
 
 extension Destination {
@@ -320,6 +321,8 @@ struct DestinationsModifier: ViewModifier {
             NeteasePodcastDetailView(radio: radio)
         case .mergedCollection:
             MergedCollectionDetailView()
+        case .xiangsheng:
+            UaenaXiangshengView()
         }
     }
 }
