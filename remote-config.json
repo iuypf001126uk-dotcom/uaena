@@ -1,0 +1,7 @@
+{
+  "update": {
+    "enabled": true,
+    "forced": false,
+    "minVersion": "0.7.0"
+  }
+}

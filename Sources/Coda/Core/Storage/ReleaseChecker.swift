@@ -5,7 +5,7 @@ import Foundation
 enum ReleaseChecker {
     enum UpdateError: LocalizedError {
         case noRelease
-        var errorDescription: String? { "Coda 暂无已发布版本，请稍后再检查更新。" }
+        var errorDescription: String? { "Uaena Music 暂无已发布版本，请稍后再检查更新。" }
     }
 
     struct Release {
@@ -53,5 +53,42 @@ enum ReleaseChecker {
             if x != y { return x > y }
         }
         return false
+    }
+}
+
+/// 远程更新开关（助理远程可控）：remote-config.json 的 update 节点。
+/// enabled=false 时自动检查不弹窗；forced=true 且当前版本低于 minVersion
+/// 时弹窗不给「稍后」。拉不到/解析失败一律按默认（可更新、不强制），
+/// 绝不因配置问题把用户挡在门外。
+struct RemoteUpdateConfig: Decodable {
+    struct Update: Decodable {
+        var enabled: Bool = true
+        var forced: Bool = false
+        var minVersion: String = "0"
+        enum CodingKeys: String, CodingKey { case enabled, forced, minVersion }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+            forced = try c.decodeIfPresent(Bool.self, forKey: .forced) ?? false
+            minVersion = try c.decodeIfPresent(String.self, forKey: .minVersion) ?? "0"
+        }
+    }
+    var update: Update?
+    var isEnabled: Bool { update?.enabled ?? true }
+    var isForced: Bool {
+        guard let u = update, u.forced else { return false }
+        return ReleaseChecker.isNewer(u.minVersion, than: ReleaseChecker.currentVersion)
+    }
+    static let fallback = RemoteUpdateConfig(update: nil)
+    static func fetch() async -> RemoteUpdateConfig {
+        let url = URL(string: "https://raw.githubusercontent.com/\(CodaIdentity.releaseRepository)/main/remote-config.json")!
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let cfg = try? JSONDecoder().decode(RemoteUpdateConfig.self, from: data)
+        else { return .fallback }
+        return cfg
     }
 }

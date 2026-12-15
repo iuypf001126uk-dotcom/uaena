@@ -2,14 +2,9 @@
 import SwiftUI
 import UIKit
 
-/// iOS in-app updater, Dopamine-style. Detects a newer GitHub release,
-/// downloads the IPA with a circular progress ring, then hands it to
-/// TrollStore for installation via `apple-magnifier://install?url=`.
-///
-/// Auto-install requires **TrollStore** (which registers the
-/// `apple-magnifier` scheme and installs unsigned IPAs system-wide). On a
-/// plain AltStore/SideStore sideload there is no such install primitive, so
-/// the updater falls back to opening the release page for a manual reinstall.
+/// Uaena Music iOS 更新模块：查 GitHub Release，半透明毛玻璃弹窗，
+/// 按钮「下载 IPA / 跳转商店 / 稍后」，不走巨魔自动安装。
+/// 自动检查尊重 remote-config 的 update 开关（助理远程可控，默认不强制）。
 @MainActor
 final class IOSUpdater: NSObject, ObservableObject {
     static let shared = IOSUpdater()
@@ -20,23 +15,23 @@ final class IOSUpdater: NSObject, ObservableObject {
         case upToDate
         case available(ReleaseChecker.Release)
         case downloading(Double)        // 0…1
-        case readyToInstall(URL)        // local .ipa (non-TrollStore)
-        case handedOff                  // passed to TrollStore
+        case readyToInstall(URL)        // local .ipa
         case failed(String)
     }
 
     @Published var phase: Phase = .idle
     @Published var showSheet = false
+    @Published var forcedUpdate = false
 
     private var downloadTask: URLSessionDownloadTask?
     private var progressContinuation: CheckedContinuation<URL, Error>?
     /// Destination filename for the current download. Set on the main actor in
     /// `download(_:)` before the task starts, then read once from the download
     /// delegate queue — the download is single-flight, so this hand-off is safe.
-    nonisolated(unsafe) private var pendingDownloadFilename = "Coda.ipa"
+    nonisolated(unsafe) private var pendingDownloadFilename = "UaenaMusic.ipa"
 
-    /// Disabled in local Studio custom builds so upstream releases never overwrite local features.
-    static let upstreamUpdatesDisabled = true
+    /// 更新指向我们自己的 uaena-fusion 仓 Release，不再屏蔽。
+    static let upstreamUpdatesDisabled = false
 
     func check(interactive: Bool) {
         if Self.upstreamUpdatesDisabled {
@@ -50,6 +45,13 @@ final class IOSUpdater: NSObject, ObservableObject {
         phase = .checking
         if interactive { showSheet = true }
         Task {
+            let remote = await RemoteUpdateConfig.fetch()
+            if !interactive && !remote.isEnabled {
+                RunLog.info(.update, "自动检查更新：远程开关已关闭，跳过")
+                phase = .idle
+                return
+            }
+            forcedUpdate = remote.isForced
             do {
                 let latest = try await ReleaseChecker.latest()
                 if ReleaseChecker.isNewer(latest.version, than: ReleaseChecker.currentVersion) {
@@ -68,47 +70,13 @@ final class IOSUpdater: NSObject, ObservableObject {
         }
     }
 
-    /// TrollStore path (Dopamine-style): hand the remote IPA URL straight to
-    /// TrollStore via its `apple-magnifier://install` scheme. We do **not**
-    /// detect TrollStore first — detection via `canOpenURL` /
-    /// `LSApplicationProxy` is unreliable and produced false negatives (present
-    /// but reported "not detected"). `UIApplication.open` does not require the
-    /// scheme to be whitelisted, so we always fire it: if TrollStore is
-    /// installed it fetches and installs the IPA with its own privileges and
-    /// relaunches; if it is not, `open` fails and we point the user at the
-    /// manual download.
-    func installViaTrollStore(_ release: ReleaseChecker.Release) {
-        guard let ipaURL = release.ipaURL else {
-            openReleasePage(release)
-            return
-        }
-        // Percent-encode the whole URL as the `url` query value so TrollStore's
-        // parser reconstructs it exactly (GitHub asset URLs are otherwise safe,
-        // but this is robust against any reserved characters).
-        let encoded = ipaURL.absoluteString
-            .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ipaURL.absoluteString
-        guard let url = URL(string: "apple-magnifier://install?url=\(encoded)") else {
-            phase = .failed(String(localized: "无法构造安装链接"))
-            return
-        }
-        UIApplication.shared.open(url) { [weak self] success in
-            Task { @MainActor in
-                self?.phase = success
-                    ? .handedOff
-                    : .failed(String(localized: "无法唤起 TrollStore，请改用「下载 IPA」手动侧载"))
-            }
-        }
-    }
-
-    /// Non-TrollStore path: download the IPA into Documents (findable in the
-    /// Files app under On My iPhone ▸ Coda), then open the share sheet so the
-    /// user can Save to Files or hand it straight to a signing app.
+    /// 下载 IPA 到 Documents，再弹分享面板交给签名工具。
     func download(_ release: ReleaseChecker.Release) {
         guard let ipaURL = release.ipaURL else {
             openReleasePage(release)
             return
         }
-        pendingDownloadFilename = "Coda-\(release.version).ipa"
+        pendingDownloadFilename = "UaenaMusic-\(release.version).ipa"
         phase = .downloading(0)
         Task {
             do {
@@ -125,7 +93,7 @@ final class IOSUpdater: NSObject, ObservableObject {
         UIApplication.shared.open(release.url)
     }
 
-    // MARK: - Download (non-TrollStore fallback)
+    // MARK: - Download
 
     private func downloadIPA(from url: URL) async throws -> URL {
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
@@ -175,8 +143,7 @@ extension IOSUpdater: URLSessionDownloadDelegate {
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                 didFinishDownloadingTo location: URL) {
-        // Move into Documents (findable in Files under On My iPhone ▸ Coda via
-        // UIFileSharingEnabled) before the temp download is reaped.
+        // Move into Documents before the temp download is reaped.
         let dir = (try? FileManager.default.url(for: .documentDirectory,
                                                 in: .userDomainMask,
                                                 appropriateFor: nil,
@@ -219,30 +186,22 @@ struct IOSUpdaterSheet: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 44)).foregroundStyle(.green)
                 Text("已是最新版本").font(Theme.Typography.cardTitle)
-                if IOSUpdater.upstreamUpdatesDisabled {
-                    Text("当前为 \(ReleaseChecker.currentVersion) Studio 定制版，已屏蔽官方覆盖更新提示以保护音效、K 歌与听歌识曲等本地功能。")
-                        .font(Theme.Typography.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
                 doneButton
 
             case .available(let release):
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 44)).foregroundStyle(Theme.accent)
+                    .font(.system(size: 44)).foregroundStyle(Color(red: 0.97, green: 0.14, blue: 0))
                 VStack(spacing: Theme.Spacing.tight) {
                     Text("发现新版本 \(release.version)").font(Theme.Typography.cardTitle)
                     Text("当前版本 \(ReleaseChecker.currentVersion)")
                         .font(Theme.Typography.caption).foregroundStyle(.secondary)
                 }
-                Text("已装 TrollStore（巨魔）将自动安装；否则用「下载 IPA」手动侧载")
-                    .font(Theme.Typography.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                primaryButton("自动安装（TrollStore）") { updater.installViaTrollStore(release) }
-                Button("下载 IPA 手动侧载") { updater.download(release) }
+                primaryButton("下载 IPA") { updater.download(release) }
+                Button("跳转商店") { updater.openReleasePage(release) }
                     .buttonStyle(.plain)
                     .font(Theme.Typography.body.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                laterButton
+                    .foregroundStyle(Color(red: 0.97, green: 0.14, blue: 0))
+                if !updater.forcedUpdate { laterButton }
 
             case .downloading(let progress):
                 ProgressRing(progress: progress)
@@ -253,17 +212,10 @@ struct IOSUpdaterSheet: View {
                 Image(systemName: "square.and.arrow.down.fill")
                     .font(.system(size: 40)).foregroundStyle(Theme.accent)
                 Text("下载完成").font(Theme.Typography.cardTitle)
-                Text("已保存到「文件」App ▸ 我的 iPhone ▸ Coda。用下方按钮直接导入签名工具（全能签 / ESign 等），或在「文件」里手动打开。")
+                Text("已保存到「文件」App。用下方按钮直接导入签名工具，或在「文件」里手动打开。")
                     .font(Theme.Typography.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 primaryButton("导入到签名工具") { updater.share(url) }
-                doneButton
-
-            case .handedOff:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 44)).foregroundStyle(.green)
-                Text("已移交 TrollStore 安装").font(Theme.Typography.cardTitle)
-                Text("请在 TrollStore 中完成安装").font(Theme.Typography.caption).foregroundStyle(.secondary)
                 doneButton
 
             case .failed(let message):
@@ -279,7 +231,10 @@ struct IOSUpdaterSheet: View {
         }
         .padding(Theme.Spacing.largeSection)
         .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
         .presentationDetents([.height(360)])
+        .presentationBackground(.ultraThinMaterial)
+        .interactiveDismissDisabled(updater.forcedUpdate)
     }
 
     private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -287,7 +242,7 @@ struct IOSUpdaterSheet: View {
             Text(title)
                 .font(Theme.Typography.body.weight(.semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.control)
-                .background(Theme.accentGradient, in: Capsule())
+                .background(Color(red: 0.97, green: 0.14, blue: 0), in: Capsule())
         }
         .buttonStyle(.pressable)
     }
