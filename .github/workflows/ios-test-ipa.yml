@@ -43,11 +43,32 @@ jobs:
           ls "$APP"
           mkdir -p "$RUNNER_TEMP/payload/Payload" dist
           cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
-          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/UaenaMusic.ipa" Payload)
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/UaenaMusic-iPhone.ipa" Payload)
+          # iPad版：包名分开 app.uaena.music.ipad，设备族只 iPad，同版本号
+          set +e
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd-ipad" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODA_BUNDLE_IDENTIFIER=app.uaena.music.ipad TARGETED_DEVICE_FAMILY=2 \
+            build > "$RUNNER_TEMP/xcodebuild-ipad.log" 2>&1
+          CODE=$?
+          tail -30 "$RUNNER_TEMP/xcodebuild-ipad.log"
+          if [ $CODE -ne 0 ]; then
+            grep -E 'error:' "$RUNNER_TEMP/xcodebuild-ipad.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $CODE
+          fi
+          set -e
+          APP2="$RUNNER_TEMP/ios-dd-ipad/Build/Products/Release-iphoneos/CodaIOS.app"
+          ls "$APP2"
+          rm -rf "$RUNNER_TEMP/payload2"
+          mkdir -p "$RUNNER_TEMP/payload2/Payload"
+          cp -R "$APP2" "$RUNNER_TEMP/payload2/Payload/"
+          (cd "$RUNNER_TEMP/payload2" && zip -qry "$GITHUB_WORKSPACE/dist/UaenaMusic-iPad.ipa" Payload)
           ls -la dist/
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: UaenaMusic-unsigned-${{ matrix.pool }}
-          path: dist/UaenaMusic.ipa
+          path: dist/*.ipa
           if-no-files-found: error
