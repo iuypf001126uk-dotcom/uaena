@@ -42,6 +42,6 @@ enum CodaIdentity {
     }
 
     static var releaseRepository: String {
-        Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "iuypf001126uk-dotcom/coda91-test"
+        Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "iuypf001126uk-dotcom/uaena-fusion"
     }
 }

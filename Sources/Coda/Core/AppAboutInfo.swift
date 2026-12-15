@@ -32,7 +32,7 @@ struct AppAboutInfo {
     var websiteURL: URL? { Self.pagesURL(for: repository) }
 
     static let customAccountHandle = "Uaena"
-    static let forkRepository = "iuypf001126uk-dotcom/coda91-test"
+    static let forkRepository = "iuypf001126uk-dotcom/uaena-fusion"
     static let fixedGitHubWatermark = ""
     static let customEditionBadge = "测试版"
     var developerWithCustomAccount: String { "\(developer) · \(Self.customAccountHandle)" }
