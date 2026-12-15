@@ -13,24 +13,21 @@ import UserNotifications
 final class UaenaDailyNotify: NSObject, ObservableObject {
     static let shared = UaenaDailyNotify()
 
-    @Published var enabled: Bool {
+    enum Mode: String { case off, fixedIU, random }
+    /// 三选项：固定 IU / 随机 / 关闭。默认关闭，用户自己在设置里开。
+    @Published var mode: Mode {
         didSet {
-            UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
-            if enabled { requestAndSchedule() } else { cancelAll() }
+            UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey)
+            if mode == .off { cancelAll() } else { requestAndSchedule() }
         }
     }
+    var enabled: Bool { mode != .off }
     @Published var hour: Int {
         didSet {
             UserDefaults.standard.set(hour, forKey: Self.hourKey)
             if enabled { schedule() }
         }
     }
-    /// true=固定 IU（只推 IU，默认）；false=随机（全库随机）。
-    @Published var fixedIU: Bool {
-        didSet {
-            UserDefaults.standard.set(fixedIU, forKey: Self.fixedIUKey)
-            if enabled { schedule() }
-        }
     }
     @Published var minute: Int {
         didSet {
@@ -39,10 +36,9 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
         }
     }
 
-    private static let enabledKey = "uaena.dailyNotify.enabled"
+    private static let modeKey = "uaena.dailyNotify.mode"
     private static let hourKey = "uaena.dailyNotify.hour"
     private static let minuteKey = "uaena.dailyNotify.minute"
-    private static let fixedIUKey = "uaena.dailyNotify.fixedIU"
     private static let poolKey = "uaena.dailyNotify.pool"
     private static let requestID = "uaena.daily.recommend"
 
@@ -59,12 +55,11 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
     private var cancellable: AnyCancellable?
 
     override init() {
-        enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        mode = Mode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .off
         let h = UserDefaults.standard.object(forKey: Self.hourKey) as? Int
         let m = UserDefaults.standard.object(forKey: Self.minuteKey) as? Int
         hour = h ?? 9
         minute = m ?? 0
-        fixedIU = UserDefaults.standard.object(forKey: Self.fixedIUKey) as? Bool ?? true
         super.init()
     }
 
@@ -109,7 +104,7 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
         let pool = loadPool()
         let iuPool = pool.filter(Self.isIU)
         let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
-        if fixedIU {
+        if mode == .fixedIU {
             // 固定 IU：只推 IU。常听 IU 优先，其次 IU 热门标题池。
             if !iuPool.isEmpty {
                 let t = iuPool[day % iuPool.count]
@@ -220,12 +215,12 @@ struct UaenaDailyNotifySettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("每日推荐歌曲通知", isOn: $notify.enabled)
-                if notify.enabled {
-                    Picker("推荐模式", selection: $notify.fixedIU) {
-                        Text("固定 IU").tag(true)
-                        Text("随机").tag(false)
-                    }
+                Picker("每日推荐歌曲通知", selection: $notify.mode) {
+                    Text("固定 IU").tag(UaenaDailyNotify.Mode.fixedIU)
+                    Text("随机").tag(UaenaDailyNotify.Mode.random)
+                    Text("关闭").tag(UaenaDailyNotify.Mode.off)
+                }
+                if notify.mode != .off {
                     DatePicker("提醒时间", selection: timeBinding, displayedComponents: .hourAndMinute)
                 }
             } footer: {
