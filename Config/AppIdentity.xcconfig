@@ -1,5 +1,5 @@
 // Shared product identity. Do not put signing credentials in this file.
-CODA_APP_NAME = Coda91Test
+CODA_APP_NAME = Uaena Music
 CODA_BUNDLE_IDENTIFIER = app.uaena.coda91.test
 CODA_DEVELOPMENT_BUNDLE_IDENTIFIER = $(CODA_BUNDLE_IDENTIFIER).dev
 CODA_REPOSITORY = iuypf001126uk-dotcom/coda91-test
