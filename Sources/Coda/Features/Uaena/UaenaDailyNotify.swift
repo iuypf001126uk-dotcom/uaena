@@ -25,6 +25,13 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
             if enabled { schedule() }
         }
     }
+    /// true=固定 IU（只推 IU，默认）；false=随机（全库随机）。
+    @Published var fixedIU: Bool {
+        didSet {
+            UserDefaults.standard.set(fixedIU, forKey: Self.fixedIUKey)
+            if enabled { schedule() }
+        }
+    }
     @Published var minute: Int {
         didSet {
             UserDefaults.standard.set(minute, forKey: Self.minuteKey)
@@ -35,6 +42,7 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
     private static let enabledKey = "uaena.dailyNotify.enabled"
     private static let hourKey = "uaena.dailyNotify.hour"
     private static let minuteKey = "uaena.dailyNotify.minute"
+    private static let fixedIUKey = "uaena.dailyNotify.fixedIU"
     private static let poolKey = "uaena.dailyNotify.pool"
     private static let requestID = "uaena.daily.recommend"
 
@@ -56,6 +64,7 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
         let m = UserDefaults.standard.object(forKey: Self.minuteKey) as? Int
         hour = h ?? 9
         minute = m ?? 0
+        fixedIU = UserDefaults.standard.object(forKey: Self.fixedIUKey) as? Bool ?? true
         super.init()
     }
 
@@ -100,17 +109,23 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
         let pool = loadPool()
         let iuPool = pool.filter(Self.isIU)
         let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
-        if !iuPool.isEmpty {
-            let t = iuPool[day % iuPool.count]
-            return (t.name, t.artistNames.isEmpty ? "IU" : t.artistNames, t)
+        if fixedIU {
+            // 固定 IU：只推 IU。常听 IU 优先，其次 IU 热门标题池。
+            if !iuPool.isEmpty {
+                let t = iuPool[day % iuPool.count]
+                return (t.name, t.artistNames.isEmpty ? "IU" : t.artistNames, t)
+            }
+            let title = Self.iuTitles[day % Self.iuTitles.count]
+            return (title, "IU", nil)
         }
-        // 无常听 IU：IU 标题池为主（每 4 天里 3 天 IU，1 天常听其他）
-        if !pool.isEmpty, day % 4 == 3 {
-            let t = pool[day % pool.count]
+        // 随机：全库随机（常听池 + IU 标题池一起抽）。
+        let total = pool.count + Self.iuTitles.count
+        let idx = day % total
+        if idx < pool.count {
+            let t = pool[idx]
             return (t.name, t.artistNames, t)
         }
-        let title = Self.iuTitles[day % Self.iuTitles.count]
-        return (title, "IU", nil)
+        return (Self.iuTitles[idx - pool.count], "IU", nil)
     }
 
     // MARK: - 排期
@@ -207,10 +222,14 @@ struct UaenaDailyNotifySettingsView: View {
             Section {
                 Toggle("每日推荐歌曲通知", isOn: $notify.enabled)
                 if notify.enabled {
+                    Picker("推荐模式", selection: $notify.fixedIU) {
+                        Text("固定 IU").tag(true)
+                        Text("随机").tag(false)
+                    }
                     DatePicker("提醒时间", selection: timeBinding, displayedComponents: .hourAndMinute)
                 }
             } footer: {
-                Text("每天一次，主推 IU 的歌：优先从你常听的 IU 歌曲里挑，其次 IU 热门。点通知直接播放。")
+                Text("每天一次。固定 IU 只推 IU（常听 IU 优先，其次 IU 热门）；随机从常听和 IU 热门里一起抽。点通知直接播放。")
             }
         }
         .navigationTitle("每日推荐")
