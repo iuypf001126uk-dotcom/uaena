@@ -28,7 +28,6 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
             if enabled { schedule() }
         }
     }
-    }
     @Published var minute: Int {
         didSet {
             UserDefaults.standard.set(minute, forKey: Self.minuteKey)
