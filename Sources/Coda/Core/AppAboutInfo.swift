@@ -27,14 +27,14 @@ struct AppAboutInfo {
     var issuesURL: URL? { repositoryURL?.appendingPathComponent("issues") }
     var releasesURL: URL? { repositoryURL?.appendingPathComponent("releases") }
     /// Invite link of the project's Telegram community group.
-    var communityURL: URL? { URL(string: "https://t.me/+pn4N_e-CBCZiMTc9") }
+    var communityURL: URL? { nil }
     /// The project site is the repository's GitHub Pages address.
     var websiteURL: URL? { Self.pagesURL(for: repository) }
 
-    static let customAccountHandle = "91vrvd"
-    static let forkRepository = "\(customAccountHandle)/Coda"
-    static let fixedGitHubWatermark = "GitHub:\(customAccountHandle)"
-    static let customEditionBadge = "91vrvd Studio 开源版"
+    static let customAccountHandle = "Uaena"
+    static let forkRepository = "iuypf001126uk-dotcom/coda91-test"
+    static let fixedGitHubWatermark = ""
+    static let customEditionBadge = "测试版"
     var developerWithCustomAccount: String { "\(developer) · \(Self.customAccountHandle)" }
     var customRepositoryURL: URL? { URL(string: "https://github.com/\(Self.forkRepository)") }
     var customWebsiteURL: URL? { URL(string: "https://github.com/\(Self.forkRepository)") }

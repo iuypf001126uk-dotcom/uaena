@@ -3,7 +3,7 @@ import Foundation
 /// All persistent state is scoped to an installation's product identity.
 /// Unit-test executables do not carry our Info.plist, so they use the release namespace.
 enum CodaIdentity {
-    static let releaseBundleIdentifier = "wow.caicai.coda"
+    static let releaseBundleIdentifier = "app.uaena.coda91.test"
     static let developmentBundleIdentifier = releaseBundleIdentifier + ".dev"
 
     static func namespace(for bundleIdentifier: String?) -> String {
@@ -42,6 +42,6 @@ enum CodaIdentity {
     }
 
     static var releaseRepository: String {
-        Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "Wow-CaiCai/Coda"
+        Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "iuypf001126uk-dotcom/coda91-test"
     }
 }
