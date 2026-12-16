@@ -315,7 +315,7 @@ struct AdaptiveCapsulePlayerBar: View {
         HStack(spacing: 4) {
             if showsPanelButtons {
                 AppleMusicPillIconButton(
-                    icon: "quote.bubble",
+                    icon: "歌词",
                     label: "歌词",
                     size: 16.5,
                     active: player.activePanel == .lyrics,
@@ -436,9 +436,15 @@ private struct AppleMusicPillIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .modifier(PlayerSymbolTransition(symbol: icon))
-                .font(.system(size: size, weight: .semibold))
+            Group {
+                if icon == "歌词" {
+                    Text("歌词").font(.system(size: 13, weight: .semibold))
+                } else {
+                    Image(systemName: icon)
+                        .modifier(PlayerSymbolTransition(symbol: icon))
+                        .font(.system(size: size, weight: .semibold))
+                }
+            }
                 .foregroundStyle(Color.primary.opacity(active ? 1 : inactiveOpacity))
                 .frame(width: 30, height: 30)
                 .background {
@@ -651,7 +657,7 @@ private struct DockedPlayerBar: View {
             #if os(macOS)
             VolumeControl(controlWidth: 44)
             if showsPanelControls {
-                PlayerTransportButton(icon: "quote.bubble", label: "歌词", size: 19,
+                PlayerTransportButton(icon: "歌词", label: "歌词", size: 19,
                                       width: 44, tint: .primary, height: 44,
                                       active: player.activePanel == .lyrics) {
                     player.activePanel = player.activePanel == .lyrics ? nil : .lyrics
@@ -1110,9 +1116,15 @@ struct PlayerTransportButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .modifier(PlayerSymbolTransition(symbol: icon))
-                .font(.system(size: size, weight: .semibold))
+            Group {
+                if icon == "歌词" {
+                    Text("歌词").font(.system(size: 14, weight: .semibold))
+                } else {
+                    Image(systemName: icon)
+                        .modifier(PlayerSymbolTransition(symbol: icon))
+                        .font(.system(size: size, weight: .semibold))
+                }
+            }
                 .foregroundStyle(tint)
                 .frame(width: width, height: height)
                 .background {

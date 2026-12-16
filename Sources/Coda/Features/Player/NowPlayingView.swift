@@ -959,7 +959,7 @@ struct NowPlayingView: View {
                     iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
                     playlistTrack = nil
                 }
-                iPadPanelButton("quote.bubble", label: "歌词",
+                iPadPanelButton("歌词", label: "歌词",
                                 selected: iPadPanel == .lyrics && playlistTrack == nil
                                     && (!allowsArtwork || showsSingleColumnLyrics)) {
                     // Only the resident page layers animate. Do not propagate
@@ -1229,7 +1229,7 @@ struct NowPlayingView: View {
                     iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
                     playlistTrack = nil
                 }
-                iPadPanelButton("quote.bubble", label: "歌词", selected: lyricsPanelSelected(singleColumn: singleColumn)) {
+                iPadPanelButton("歌词", label: "歌词", selected: lyricsPanelSelected(singleColumn: singleColumn)) {
                     #if os(macOS)
                     // A second tap returns the single-column player to its large artwork.
                     showLyricsOnMobile = singleColumn ? !lyricsPanelSelected(singleColumn: true) : true
@@ -1309,6 +1309,8 @@ struct NowPlayingView: View {
                     customIcon.resizable()
                         .scaledToFit()
                         .frame(width: 28, height: 20)
+                } else if icon == "歌词" {
+                    Text("歌词").font(.system(size: 15, weight: .semibold))
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 20, weight: .medium))

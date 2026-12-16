@@ -29,11 +29,7 @@ extension View {
 private struct PageFormRows: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            content.listRowBackground(Color(uiColor: .secondarySystemBackground))
-        } else {
-            content
-        }
+        content.listRowBackground(Color.primary.opacity(0.06))
         #else
         content
         #endif
@@ -43,13 +39,9 @@ private struct PageFormRows: ViewModifier {
 private struct PageFormStyleModifier: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            content
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-        } else {
-            content.formStyle(.grouped)
-        }
+        content
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
         #else
         content.formStyle(PageGroupedFormStyle())
         #endif

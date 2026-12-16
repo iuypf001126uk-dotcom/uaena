@@ -136,6 +136,10 @@ struct PlaybackSourcePicker: View {
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 560, minHeight: 560, idealHeight: 680)
         #endif
+        #if os(iOS)
+        .presentationBackground(.ultraThinMaterial.opacity(0.55))
+        .presentationCornerRadius(28)
+        #endif
         .task { reloadOfficial() }
         .task { await loadLocal() }
         .task(id: bitrateKey) { await measureBitrate() }
