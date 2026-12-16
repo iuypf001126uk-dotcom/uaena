@@ -111,6 +111,8 @@ struct LibraryStackIcon: View {
 enum NavigationSymbol {
     /// Marker name for the custom 音乐库 glyph; `NavigationIcon` draws it.
     static let library = "coda.library.stack"
+    /// 相声「德」圆徽哨兵名；`NavigationIcon` 绘制。
+    static let xiangsheng = "coda.xiangsheng.de"
     /// 我的下载, filled like the other sidebar symbols.
     static let downloads = "arrow.down.circle.fill"
 }
@@ -122,6 +124,8 @@ struct NavigationIcon: View {
     var body: some View {
         if name == NavigationSymbol.library {
             LibraryStackIcon()
+        } else if name == NavigationSymbol.xiangsheng {
+            XiangshengDeIcon()
         } else {
             Image(systemName: name).resizable().scaledToFit()
         }

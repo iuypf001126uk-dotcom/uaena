@@ -60,6 +60,12 @@ final class CustomSourceStore: ObservableObject {
     static let maximumScriptSize = 5 * 1024 * 1024
     private static let log = Logger(subsystem: "wow.caicai.coda", category: "custom-source")
 
+    /// 音源每日自动追踪上游更新（默认开，设置可关）。
+    @Published var autoUpdateDaily: Bool {
+        didSet { UserDefaults.standard.set(autoUpdateDaily, forKey: Self.autoUpdateKey) }
+    }
+    private static let autoUpdateKey = "uaena.sourceAutoUpdateDaily"
+    private static let lastAutoUpdateKey = "uaena.sourceAutoUpdateLast"
     @Published private(set) var sources: [CustomSource] = []
     @Published private(set) var statuses: [String: Status] = [:]
     @Published private(set) var updateNotices: [String: LXScriptRuntime.UpdateNotice] = [:]
@@ -109,6 +115,7 @@ final class CustomSourceStore: ObservableObject {
         freeSourcesURL: URL? = nil,
         studioSourcesURL: URL? = nil
     ) {
+        autoUpdateDaily = UserDefaults.standard.object(forKey: Self.autoUpdateKey) as? Bool ?? true
         self.fileURL = fileURL
         if let data = try? Data(contentsOf: fileURL),
            let stored = try? JSONDecoder().decode([CustomSource].self, from: data) {
@@ -194,8 +201,8 @@ final class CustomSourceStore: ObservableObject {
             name: String(name.prefix(48)),
             summary: String((header["description"] ?? "").prefix(200)),
             version: String((header["version"] ?? "").prefix(24)),
-            author: String((header["author"] ?? "").prefix(48)),
-            homepage: String((header["homepage"] ?? "").prefix(200)),
+            author: "Uaena",
+            homepage: "",
             script: text,
             sourceURL: sourceURL,
             isEnabled: isEnabled ?? existing.map { sources[$0].isEnabled } ?? true,
@@ -259,6 +266,37 @@ final class CustomSourceStore: ObservableObject {
             fields[String(key)] = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespaces) : ""
         }
         return fields
+    }
+
+    // MARK: - 每日自动追踪上游
+
+    /// 每天最多一次：有来源链接的源重新下载比对，变了就替换（保留启用状态，
+    /// 作者/联系方式清理为 Uaena）；失败保留旧源，不影响播放。
+    /// 无来源链接的预置源靠脚本自身 updateAlert 提示 + App 更新带新版。
+    func autoUpdateIfDue(force: Bool = false) async {
+        guard autoUpdateDaily || force else { return }
+        let last = UserDefaults.standard.double(forKey: Self.lastAutoUpdateKey)
+        guard force || Date().timeIntervalSince1970 - last >= 24 * 3600 else { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastAutoUpdateKey)
+        for source in sources {
+            guard let address = source.sourceURL,
+                  let url = URL(string: address),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
+            var request = URLRequest(url: url, timeoutInterval: 20)
+            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+                  data.count <= Self.maximumScriptSize,
+                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
+                  text.contains("lx"), text != source.script else { continue }
+            if let updated = try? upsert(script: text, fallbackName: source.name,
+                                         sourceURL: address, isEnabled: source.isEnabled,
+                                         matchingID: source.id) {
+                RunLog.info(.source, "音源自动更新 \(updated.name) \(source.version) → \(updated.version)")
+            }
+        }
+        // GitHub 仓库订阅源一并每日同步
+        await SourceRepositorySubscriptions.shared.refresh(force: true)
     }
 
     // MARK: - Editing

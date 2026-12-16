@@ -485,7 +485,7 @@ final class PlayerService: ObservableObject {
                     otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
                    ) {
                     self.wasPlayingBeforeInterruption = false
-                    self.reclaimNowPlayingAfterOtherAppFinished(resumePlayback: false)
+                    self.reclaimNowPlayingAfterOtherAppFinished(resumePlayback: true)
                 }
                 self.refreshPlaybackPresentation()
                 if self.clockIsActive {
@@ -762,8 +762,10 @@ final class PlayerService: ObservableObject {
             }
         case .began:
             cancelOtherAppFinishWatcher()
-            wasPlayingBeforeInterruption = isPlaying
-            interruptionBeganAt = Date()
+            // 重复 interruption（微信通知连发/切 App 多次 began）时
+            // 不能把已记录的「中断前在播放」清掉，否则 ended 永不恢复。
+            if isPlaying { wasPlayingBeforeInterruption = true }
+            if interruptionBeganAt == nil { interruptionBeganAt = Date() }
             if isPlaying {
                 engine.pause()
                 isPlaying = false
@@ -772,6 +774,8 @@ final class PlayerService: ObservableObject {
                 if SettingsManager.shared.mixWithOtherApps {
                     startOtherAppFinishWatcher()
                 }
+            } else if wasPlayingBeforeInterruption, SettingsManager.shared.mixWithOtherApps {
+                startOtherAppFinishWatcher()
             }
         case .ended:
             cancelOtherAppFinishWatcher()
@@ -840,7 +844,7 @@ final class PlayerService: ObservableObject {
             defer { self?.endInterruptionWatcherBgTask() }
             var sawOtherAudioActive = false
             var consecutiveSilentTicks = 0
-            for _ in 0..<28 {
+            for _ in 0..<200 {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 guard !Task.isCancelled, let self else { return }
                 guard !self.isPlaying, self.wasPlayingBeforeInterruption else { return }
@@ -1569,7 +1573,7 @@ final class PlayerService: ObservableObject {
         #else
         let visible = MainWindowVisibility.shared.isVisible
         #endif
-        AudioSpectrum.shared.setBackgroundBypass(!visible)
+        AudioSpectrum.shared.setBackgroundBypass(!visible || !isPlaying)
         AudioSpectrum.shared.setPowerSaverBypass(SettingsManager.shared.lowPowerMode)
     }
 

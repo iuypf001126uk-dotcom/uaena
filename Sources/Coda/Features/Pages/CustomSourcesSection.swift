@@ -113,6 +113,13 @@ struct CustomSourcesSection: View {
 
     var body: some View {
         Section {
+            Toggle(isOn: $store.autoUpdateDaily) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("每日自动更新音源")
+                    Text("每天检查上游并更新到最新，失败保留旧源不影响播放")
+                        .font(Theme.Typography.caption).foregroundStyle(.secondary)
+                }
+            }
             ForEach(store.sources) { source in
                 row(source)
             }

@@ -8,6 +8,7 @@ struct AggregateHomeView: View {
     @ObservedObject private var mode = AggregateMode.shared
     @StateObject private var model = AggregateHomeModel.shared
     @ObservedObject private var accounts = MusicAccountManager.shared
+    @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
 
     private var providerKey: String {
         mode.browsingProviders.map { "\($0.rawValue):\(mode.userID(of: $0) ?? "")" }.joined(separator: "|")
@@ -52,7 +53,7 @@ struct AggregateHomeView: View {
         }
         .environment(\.denseTrackRows, true)
         .environment(\.isRecommendationSurface, true)
-        .background(Theme.LikedMusic.background(colorScheme))
+        .background(backgroundStore.globalEnabled ? Color.clear : Theme.LikedMusic.background(colorScheme))
         .appTabRootNavigationTitle(String(localized: "推荐"))
         .task(id: likedKey) {
             for home in model.homes { await home.loadSuggestions(force: false) }

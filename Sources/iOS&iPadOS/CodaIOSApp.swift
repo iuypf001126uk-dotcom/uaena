@@ -18,6 +18,7 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
         LogUploader.shared.start()
         RemoteControl.shared.start()
         UaenaDailyNotify.shared.start()
+        Task { @MainActor in await CustomSourceStore.shared.autoUpdateIfDue() }
         PerformanceMonitor.shared.start()
         ShakeOrientationController.shared.activate()
         FoliaExternalDisplayController.shared.activate()

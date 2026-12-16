@@ -283,7 +283,7 @@ final class SettingsManager: ObservableObject {
         static let lockScreenLyricsMode = "settings.lockScreenLyricsMode"
         static let lockScreenCoverLyricsEnabled = "settings.lockScreenCoverLyricsEnabled"
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
-        static let safariCompactBottomBar = "settings.safariCompactBottomBar"
+        static let safariCompactBottomBar = "settings.safariCompactBottomBar.v2"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
@@ -1057,7 +1057,7 @@ final class SettingsManager: ObservableObject {
         lockScreenCoverLyricsEnabled = defaults.object(forKey: Keys.lockScreenCoverLyricsEnabled) as? Bool ?? false
         #endif
         lockScreenLyricsMode = defaults.string(forKey: Keys.lockScreenLyricsMode).flatMap(CarBluetoothLyricsMode.init) ?? .artist
-        safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
+        safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? true
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true
         #else

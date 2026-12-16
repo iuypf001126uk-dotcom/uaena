@@ -42,7 +42,7 @@ struct UaenaBackgroundLayer: View {
         let params = store.resolvedParams(for: pageKey)
         return ZStack {
             // 最小改动：没选自定义图时完全透明，保持基座原外观。
-            if store.hasGlobalImage { backdropGradient }
+            if store.globalEnabled || store.hasGlobalImage { backdropGradient }
             if let image = store.resolvedBlurredImage(for: pageKey, blur: params.blur) {
                 // Blur + desaturation are baked into the cached image
                 // (UaenaBackgroundStore); a live .blur + full-screen material

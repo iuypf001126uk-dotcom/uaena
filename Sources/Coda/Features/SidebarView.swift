@@ -35,6 +35,7 @@ struct SidebarView: View {
                 row(.home, title: "推荐", icon: "house.fill")
                 // One 探索 entry, as in the tab bar: search with the 精选 shelves under it.
                 row(.search, title: "探索", icon: "safari.fill")
+                row(.xiangsheng, title: "相声", icon: NavigationSymbol.xiangsheng)
                 row(.account, title: "音乐库", icon: NavigationSymbol.library)
             } header: {
                 sectionTitle("音乐")

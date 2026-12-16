@@ -28,11 +28,11 @@ struct SafariCompactBottomBar: View {
     @State private var activeSwipeHint: String?
     @State private var swipeUpHapticFired = false
 
-    private let circleSize: CGFloat = 52
+    private let circleSize: CGFloat = 48
     private let capsuleHeight: CGFloat = 52
 
     var body: some View {
-        HStack(spacing: collapsed ? 0 : 10) {
+        HStack(spacing: collapsed ? 0 : 8) {
             // Left circular glass button: 推荐 (Home)
             Button {
                 dismissKeyboardIfNeeded()
@@ -62,6 +62,30 @@ struct SafariCompactBottomBar: View {
                 .offset(x: dragOffset.width, y: dragOffset.height)
                 .nowPlayingTransitionSource(in: transitionNamespace)
                 .gesture(capsuleSwipeGesture)
+
+            // 相声 circular glass button: 德圆徽 (Xiangsheng)
+            Button {
+                dismissKeyboardIfNeeded()
+                triggerLightHaptic()
+                if selectedTab == .xiangsheng {
+                    onReselect(.xiangsheng)
+                } else {
+                    selectedTab = .xiangsheng
+                }
+            } label: {
+                XiangshengDeIcon()
+                    .frame(width: 24, height: 24)
+                    .foregroundStyle(selectedTab == .xiangsheng ? Color.accentColor : Color.secondary)
+                    .frame(width: circleSize, height: circleSize)
+                    .compatGlass(interactive: true, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("相声")
+            .frame(width: collapsed ? 0 : circleSize)
+            .opacity(collapsed ? 0 : 1)
+            .offset(x: collapsed ? -34 : 0)
+            .allowsHitTesting(!collapsed)
 
             // Right circular glass button: 音乐库 (Library)
             Button {

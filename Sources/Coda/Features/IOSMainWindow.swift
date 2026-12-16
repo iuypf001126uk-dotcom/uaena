@@ -849,6 +849,7 @@ public struct IOSMainWindow: View {
     @State private var homePath: [Destination] = []
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
+    @State private var xiangshengPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
 
     public init() {}
@@ -876,7 +877,7 @@ public struct IOSMainWindow: View {
             .environmentObject(player)
             .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; iPadPath = []
+            homePath = []; searchPath = []; libraryPath = []; xiangshengPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -1154,6 +1155,19 @@ public struct IOSMainWindow: View {
             Tab("探索", systemImage: "safari", value: .search) {
                 tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
             }
+            Tab(value: .xiangsheng) {
+                tabStack(.xiangsheng) { UaenaXiangshengView() }
+            } label: {
+                Label {
+                    Text("相声")
+                } icon: {
+                    if let image = XiangshengDeIconImage.platformImage {
+                        Image(uiImage: image).renderingMode(.template)
+                    } else {
+                        Image(systemName: "theatermasks")
+                    }
+                }
+            }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
             } label: {
@@ -1183,6 +1197,7 @@ public struct IOSMainWindow: View {
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
                     page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.xiangsheng, width: width) { tabStack(.xiangsheng) { UaenaXiangshengView() } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1356,6 +1371,7 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: homePath = []
         case .search: searchPath = []
+        case .xiangsheng: xiangshengPath = []
         case .library: libraryPath = []
         }
     }
@@ -1380,6 +1396,7 @@ public struct IOSMainWindow: View {
     ) -> some View {
         NavigationStack(path: binding(for: tab)) {
             content()
+                .background { UaenaBackgroundLayer() }
                 .appDestinations()
         }
         // The title bar goes too; `landscapeBackButton` stands in for its back button.
@@ -1412,6 +1429,7 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: return $homePath
         case .search: return $searchPath
+        case .xiangsheng: return $xiangshengPath
         case .library: return $libraryPath
         }
     }

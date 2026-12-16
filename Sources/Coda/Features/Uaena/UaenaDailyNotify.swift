@@ -22,22 +22,25 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
         }
     }
     var enabled: Bool { mode != .off }
-    @Published var hour: Int {
+    /// 自定义时间段（分钟数，0..<1440）：段内每天不定时随机推送一次。
+    @Published var startMinutes: Int {
         didSet {
-            UserDefaults.standard.set(hour, forKey: Self.hourKey)
+            UserDefaults.standard.set(startMinutes, forKey: Self.startKey)
             if enabled { schedule() }
         }
     }
-    @Published var minute: Int {
+    @Published var endMinutes: Int {
         didSet {
-            UserDefaults.standard.set(minute, forKey: Self.minuteKey)
+            UserDefaults.standard.set(endMinutes, forKey: Self.endKey)
             if enabled { schedule() }
         }
     }
 
     private static let modeKey = "uaena.dailyNotify.mode"
-    private static let hourKey = "uaena.dailyNotify.hour"
-    private static let minuteKey = "uaena.dailyNotify.minute"
+    private static let startKey = "uaena.dailyNotify.startMinutes"
+    private static let endKey = "uaena.dailyNotify.endMinutes"
+    private static let randomDayKey = "uaena.dailyNotify.randomDay"
+    private static let randomOffsetKey = "uaena.dailyNotify.randomOffset"
     private static let poolKey = "uaena.dailyNotify.pool"
     private static let requestID = "uaena.daily.recommend"
 
@@ -55,10 +58,8 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
 
     override init() {
         mode = Mode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .off
-        let h = UserDefaults.standard.object(forKey: Self.hourKey) as? Int
-        let m = UserDefaults.standard.object(forKey: Self.minuteKey) as? Int
-        hour = h ?? 9
-        minute = m ?? 0
+        startMinutes = UserDefaults.standard.object(forKey: Self.startKey) as? Int ?? 9 * 60
+        endMinutes = UserDefaults.standard.object(forKey: Self.endKey) as? Int ?? 21 * 60
         super.init()
     }
 
@@ -152,15 +153,40 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
             info["track"] = data.base64EncodedString()
         }
         content.userInfo = info
-        var comps = DateComponents()
-        comps.hour = hour
-        comps.minute = minute
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+        let fire = nextRandomFireDate()
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
         let request = UNNotificationRequest(identifier: Self.requestID, content: content, trigger: trigger)
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.requestID])
         center.add(request)
         #endif
+    }
+
+    /// 段内随机时刻：同一天固定（持久化），跨天重抽；今天时刻已过则排明天。
+    private func nextRandomFireDate(now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        let lo = min(startMinutes, endMinutes), hi = max(startMinutes, endMinutes)
+        let span = max(hi - lo, 1)
+        func fire(on day: Date) -> Date {
+            let dayOrdinal = cal.ordinality(of: .day, in: .era, for: day) ?? 0
+            var offset: Int
+            if UserDefaults.standard.integer(forKey: Self.randomDayKey) == dayOrdinal,
+               let saved = UserDefaults.standard.object(forKey: Self.randomOffsetKey) as? Int,
+               saved >= 0, saved < span {
+                offset = saved
+            } else {
+                offset = Int.random(in: 0..<span)
+                UserDefaults.standard.set(dayOrdinal, forKey: Self.randomDayKey)
+                UserDefaults.standard.set(offset, forKey: Self.randomOffsetKey)
+            }
+            let minuteOfDay = lo + offset
+            return cal.date(bySettingHour: minuteOfDay / 60, minute: minuteOfDay % 60, second: 0, of: day) ?? day
+        }
+        let today = fire(on: now)
+        if today > now { return today }
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now
+        return fire(on: tomorrow)
     }
 
     // MARK: - 点击播放
@@ -220,10 +246,11 @@ struct UaenaDailyNotifySettingsView: View {
                     Text("关闭").tag(UaenaDailyNotify.Mode.off)
                 }
                 if notify.mode != .off {
-                    DatePicker("提醒时间", selection: timeBinding, displayedComponents: .hourAndMinute)
+                    DatePicker("开始时间", selection: startBinding, displayedComponents: .hourAndMinute)
+                    DatePicker("结束时间", selection: endBinding, displayedComponents: .hourAndMinute)
                 }
             } footer: {
-                Text("每天一次。固定 IU 只推 IU（常听 IU 优先，其次 IU 热门）；随机从常听和 IU 热门里一起抽。点通知直接播放。")
+                Text("每天在时间段内不定时随机推送一次。固定 IU 只推 IU（常听 IU 优先，其次 IU 热门）；随机从常听和 IU 热门里一起抽。点通知直接播放。")
             }
         }
         .navigationTitle("每日推荐")
@@ -232,15 +259,17 @@ struct UaenaDailyNotifySettingsView: View {
         #endif
     }
 
-    private var timeBinding: Binding<Date> {
+    private var startBinding: Binding<Date> { minutesBinding(\.startMinutes) }
+    private var endBinding: Binding<Date> { minutesBinding(\.endMinutes) }
+    private func minutesBinding(_ keyPath: ReferenceWritableKeyPath<UaenaDailyNotify, Int>) -> Binding<Date> {
         Binding(
             get: {
-                Calendar.current.date(bySettingHour: notify.hour, minute: notify.minute, second: 0, of: Date()) ?? Date()
+                let m = notify[keyPath: keyPath]
+                return Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date()
             },
             set: { date in
                 let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                notify.hour = c.hour ?? 9
-                notify.minute = c.minute ?? 0
+                notify[keyPath: keyPath] = (c.hour ?? 9) * 60 + (c.minute ?? 0)
             }
         )
     }

@@ -29,13 +29,17 @@ struct LegacyGlassBackground<S: Shape>: View {
     var light: CGPoint?
     var glow: Double = 0
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
+    private var transparency: Double {
+        min(max(backgroundStore.globalParams.glassTransparency, 0), 1)
+    }
 
     var body: some View {
         let dark = colorScheme == .dark
         surface
             .overlay {
                 shape.fill((dark ? Color.black : .white)
-                    .opacity(GlassSurfaceStyle.faceOpacity(dark: dark)))
+                    .opacity(GlassSurfaceStyle.faceOpacity(dark: dark) * (1 - transparency) * 5))
             }
             .overlay {
                 shape.fill(LinearGradient(
@@ -64,9 +68,15 @@ struct LegacyGlassBackground<S: Shape>: View {
         // full-height floating sidebar makes native window transforms sample
         // and blur the desktop repeatedly, and AppKit's material is far more
         // diffused and grey than iOS's. Keep this surface self-contained.
-        shape.fill(Color(nsColor: .windowBackgroundColor))
+        shape.fill(Color(nsColor: .windowBackgroundColor).opacity(1 - transparency * 0.92))
         #else
-        shape.fill(.ultraThinMaterial)
+        // 高透明（≥95%，默认 98%）跳过 backdrop 材质：肉眼无差，
+        // 省掉每块玻璃一次全屏采样模糊（发热/掉帧主因之一）。
+        if transparency < 0.95 {
+            shape.fill(.ultraThinMaterial).opacity(1 - transparency * 0.92)
+        } else {
+            shape.fill(Color.clear)
+        }
         #endif
     }
 

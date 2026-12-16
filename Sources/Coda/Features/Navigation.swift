@@ -144,6 +144,7 @@ enum SidebarItem: Hashable {
     case home
     case fm
     case search
+    case xiangsheng
     case account
     case settings
     case likedSongs
