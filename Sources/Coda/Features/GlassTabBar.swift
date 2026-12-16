@@ -217,7 +217,7 @@ struct TabSelectionPill: View {
 /// Shared floating glass material for the tab capsule.
 struct LegacyTabSurface: ViewModifier {
     func body(content: Content) -> some View {
-        // 底部导航栏透明模糊 +5%（面不透明度 0.01→0.06），迷你听歌栏不动。
+        // 底部两栏透明模糊都 +5%（面不透明度 0.01→0.06）：导航栏与迷你听歌栏一致。
         content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.05))
     }
 }
@@ -259,7 +259,7 @@ struct IOSMiniPlayerBar: View {
             // own views, and the zoom then flies a bare bar on an opaque white backing.
             content
                 .blocksTouchPassThrough(in: Capsule())
-                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil))
+                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: 0.05))
                 .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))
         } else {
             content
