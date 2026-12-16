@@ -323,6 +323,8 @@ struct UaenaBackgroundCropView: View {
     @State private var offset: CGSize = .zero
     @State private var dragStartOffset: CGSize?
     @State private var pinchStartScale: CGFloat?
+    @State private var hint: String?
+    @State private var autoFitted = false
 
     /// 当前设备屏幕宽高比（iOS 取真机屏幕，含当前横竖方向）。
     static var screenAspect: CGFloat {
@@ -355,7 +357,7 @@ struct UaenaBackgroundCropView: View {
                 Text("裁剪背景图")
                     .font(.headline)
                     .padding(.top, 18)
-                Text("拖动调整显示位置，双指缩放调整显示范围")
+                Text(hint ?? "拖动调整显示位置，双指缩放调整显示范围")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -371,10 +373,22 @@ struct UaenaBackgroundCropView: View {
                             scale = 1
                             offset = .zero
                         }
+                        autoFitted = true
+                        hint = "已按屏幕比例居中填满，点保存生效；也可拖动微调"
+                        RunLog.info(.app, "自定义背景自动适配（按屏幕比例居中填满）")
                     }
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    Button("保存") { onFinish(croppedImage(frame: frame)) }
+                    Button("保存") {
+                        // 裁剪失败不静默当取消：留在本页明确提示。
+                        if let cropped = croppedImage(frame: frame) {
+                            RunLog.info(.app, "自定义背景裁剪确认（缩放 \(String(format: "%.1f", scale))x，自动适配=\(autoFitted)）")
+                            onFinish(cropped)
+                        } else {
+                            hint = "这张图裁剪失败，请换一张再试"
+                            RunLog.warning(.app, "自定义背景裁剪失败（未改动原背景）")
+                        }
+                    }
                         .buttonStyle(.borderedProminent)
                         .tint(Theme.accent)
                         .frame(maxWidth: .infinity, minHeight: 48)
@@ -440,6 +454,7 @@ struct UaenaBackgroundCropView: View {
                 .onChanged { value in
                     if dragStartOffset == nil { dragStartOffset = offset }
                     let start = dragStartOffset ?? .zero
+                    autoFitted = false
                     offset = clampedOffset(
                         CGSize(width: start.width + value.translation.width,
                                height: start.height + value.translation.height),
@@ -452,6 +467,7 @@ struct UaenaBackgroundCropView: View {
                 .onChanged { value in
                     if pinchStartScale == nil { pinchStartScale = scale }
                     let start = pinchStartScale ?? 1
+                    autoFitted = false
                     scale = min(max(start * value, 1), 4)
                     offset = clampedOffset(offset, frame: frame, scale: scale)
                 }

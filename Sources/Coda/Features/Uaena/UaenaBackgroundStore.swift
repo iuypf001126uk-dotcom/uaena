@@ -33,7 +33,7 @@ struct UaenaBackgroundParams: Equatable {
 
     /// 刚选完图时的推荐值：图基本原样、轻模糊、轻暗化。
     static func picked(glassTransparency: Double) -> UaenaBackgroundParams {
-        UaenaBackgroundParams(opacity: 0.90, blur: 0.39, dim: 0.24,
+        UaenaBackgroundParams(opacity: 0.95, blur: 0.15, dim: 0.12,
                               glassTransparency: glassTransparency)
     }
 
@@ -237,7 +237,7 @@ final class UaenaBackgroundStore: ObservableObject {
             // Clamp edges so the blur does not fade to transparent borders.
             let clamped = ci.clampedToExtent()
             gaussian.setValue(clamped, forKey: kCIInputImageKey)
-            gaussian.setValue(blur * 18, forKey: kCIInputRadiusKey)
+            gaussian.setValue(blur * 10, forKey: kCIInputRadiusKey)
             if let out = gaussian.outputImage {
                 ci = out.cropped(to: ci.extent)
             }
@@ -269,8 +269,8 @@ final class UaenaBackgroundStore: ObservableObject {
         } catch {
             return nil
         }
-        imageCache.removeValue(forKey: key)
-        blurredCache = blurredCache.filter { !$0.key.hasPrefix("\(key)|") }
+        imageCache.removeAll()
+        blurredCache.removeAll()
         if key == Self.globalKey { setGlobalEnabled(true) }
         let picked = UaenaBackgroundParams.picked(
             glassTransparency: resolvedParams(for: key).glassTransparency)
@@ -315,9 +315,12 @@ final class UaenaBackgroundStore: ObservableObject {
         } catch {
             return nil
         }
-        imageCache.removeValue(forKey: key)
-        blurredCache = blurredCache.filter { !$0.key.hasPrefix("\(key)|") }
+        // 全清缓存：逐页层（如相声页）跟随全局图时缓存键是页 key，
+        // 只清本 key 会让那些页面继续显示旧图/旧裁剪。
+        imageCache.removeAll()
+        blurredCache.removeAll()
         if key == Self.globalKey { setGlobalEnabled(true) }
+        RunLog.info(.app, "自定义背景已应用（保存成功，全部页面刷新）")
         if applyPickedParams {
             let picked = UaenaBackgroundParams.picked(
                 glassTransparency: resolvedParams(for: key).glassTransparency)
@@ -330,8 +333,8 @@ final class UaenaBackgroundStore: ObservableObject {
 
     func removeImage(for key: String) {
         try? FileManager.default.removeItem(at: Self.fileURL(for: key))
-        imageCache.removeValue(forKey: key)
-        blurredCache = blurredCache.filter { !$0.key.hasPrefix("\(key)|") }
+        imageCache.removeAll()
+        blurredCache.removeAll()
         notify(key)
     }
 

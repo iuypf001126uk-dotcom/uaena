@@ -54,16 +54,18 @@ struct UaenaBackgroundLayer: View {
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .opacity(params.opacity)
+                    // 裁剪/换图后 revision 自增，强制换新图不吃旧帧。
+                    .id(store.revision)
                 // 柔光遮罩随模糊强度叠加，压住图片细节保文字可读。
                 // 纯色面代替材质：视觉接近，零 backdrop 采样。
+                // 151 减罩：旧版三层白罩叠加约四成，裁剪范围怎么调
+                // 背景看起来都一样（自动适配没效果反馈）。
                 Rectangle()
                     .fill(colorScheme == .dark ? Color.black : Color.white)
-                    .opacity(0.11 + params.blur * 0.22)
-                (colorScheme == .dark ? Color.black : Color.white)
-                    .opacity(0.07)
+                    .opacity(0.04 + params.blur * 0.14)
                 // 暗化滑杆：浅色压白、深色压黑。
                 (colorScheme == .dark ? Color.black : Color.white)
-                    .opacity(params.dim * 0.88)
+                    .opacity(params.dim * 0.60)
             }
         }
         .clipped()
