@@ -141,12 +141,64 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
         #endif
     }
 
+    /// 灵活文案：歌词句 / 多种句式随机，不固定「今日推荐」模板。
+    private func flexibleCopy(title: String, artist: String, lyricLine: String?) -> (String, String) {
+        let who = artist.isEmpty ? "Uaena" : artist
+        var options: [(String, String)] = [
+            ("\(title)", "\(who) 的歌在等你连线"),
+            ("分你一半", "\(who) · \(title)，点开一起听"),
+            ("\(who) 来电", "正在呼叫你听《\(title)》"),
+            ("耳机分你一只", "\(who) 的《\(title)》"),
+            ("这首想让你听", "\(who) · \(title)"),
+            ("\(title)", "今天的心情是 \(who) 给的"),
+            ("循环预定", "\(who) 的《\(title)》值得单曲循环"),
+            ("夜晚电台", "\(who) 为你点播《\(title)》"),
+        ]
+        if let lyricLine, !lyricLine.isEmpty {
+            options.append(("「\(lyricLine)」", "\(who) · \(title)"))
+            options.append(("\(title)", "「\(lyricLine)」— \(who)"))
+        }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        return options[abs(day * 31 + title.count) % options.count]
+    }
+
+    private func cachedLyricLine(for track: Track?) async -> String? {
+        guard let track else { return nil }
+        guard let stored = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: DownloadManager.scope),
+              let raw = stored.response?.lrc?.lyric else { return nil }
+        let lines = raw.split(whereSeparator: \.isNewline).map { line -> String in
+            var s = String(line)
+            while let close = s.firstIndex(of: "]"), s.hasPrefix("[") { s = String(s[s.index(after: close)...]) }
+            return s.trimmingCharacters(in: .whitespaces)
+        }.filter { $0.count >= 4 && $0.count <= 40 && !$0.contains("作词") && !$0.contains("作曲") }
+        guard !lines.isEmpty else { return nil }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        return lines[abs(day) % lines.count]
+    }
+
     func schedule() {
+        #if os(iOS)
+        Task { @MainActor in await self.scheduleAsync() }
+        #endif
+    }
+
+    private func scheduleAsync() async {
         #if os(iOS)
         let pick = pickForTomorrow()
         let content = UNMutableNotificationContent()
-        content.title = "今日推荐 · \(pick.title)"
-        content.body = pick.artist.isEmpty ? "点开听听这首歌" : "\(pick.artist) — 点开播放"
+        let copy = flexibleCopy(title: pick.title, artist: pick.artist,
+                                lyricLine: await cachedLyricLine(for: pick.track))
+        content.title = copy.0
+        content.body = copy.1
+        // 封面缩略图附件
+        if let pic = pick.track?.album.picUrl, let url = URL(string: pic),
+           let (data, _) = try? await URLSession.shared.data(from: url), !data.isEmpty {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("uaena-daily-cover.jpg")
+            if (try? data.write(to: file)) != nil,
+               let attachment = try? UNNotificationAttachment(identifier: "cover", url: file, options: nil) {
+                content.attachments = [attachment]
+            }
+        }
         content.sound = .default
         var info: [String: Any] = ["uaenaDaily": true, "title": pick.title, "artist": pick.artist]
         if let track = pick.track, let data = try? JSONEncoder().encode(track) {
