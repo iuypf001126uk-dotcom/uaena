@@ -298,6 +298,7 @@ struct SafariCompactBottomBar: View {
     }
 
     private func collapseNow() {
+        guard settings.mergeBottomBar else { return }
         collapseTask?.cancel()
         if player.hasCurrentTrack { collapsed = true }
     }
@@ -305,7 +306,7 @@ struct SafariCompactBottomBar: View {
     /// 静止 4 秒自动合二为一；暂停/无歌保持展开方便导航。
     private func scheduleCollapse() {
         collapseTask?.cancel()
-        guard player.isPlaying, player.hasCurrentTrack else {
+        guard settings.mergeBottomBar, player.isPlaying, player.hasCurrentTrack else {
             collapsed = false
             return
         }

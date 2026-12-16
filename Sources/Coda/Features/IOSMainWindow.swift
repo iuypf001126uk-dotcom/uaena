@@ -823,7 +823,7 @@ public struct IOSMainWindow: View {
     }
 
     private var usesSafariCompactBar: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape && settings.safariCompactBottomBar
+        UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape && (settings.safariCompactBottomBar || settings.mergeBottomBar)
     }
 
     /// The app's intended scheme, read on this ancestor so the search-active

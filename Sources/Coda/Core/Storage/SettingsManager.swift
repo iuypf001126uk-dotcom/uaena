@@ -283,7 +283,8 @@ final class SettingsManager: ObservableObject {
         static let lockScreenLyricsMode = "settings.lockScreenLyricsMode"
         static let lockScreenCoverLyricsEnabled = "settings.lockScreenCoverLyricsEnabled"
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
-        static let safariCompactBottomBar = "settings.safariCompactBottomBar.v2"
+        static let safariCompactBottomBar = "settings.safariCompactBottomBar"
+        static let mergeBottomBar = "settings.mergeBottomBar"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
@@ -634,6 +635,12 @@ final class SettingsManager: ObservableObject {
 
     @Published var safariCompactBottomBar: Bool {
         didSet { UserDefaults.standard.set(safariCompactBottomBar, forKey: Keys.safariCompactBottomBar) }
+    }
+
+    /// 底栏二合一（独立于 Safari 极简胶囊）：静止展开、下滑收起、
+    /// 静止 3-5 秒合二为一剩迷你胶囊，左右滑切歌。默认开。
+    @Published var mergeBottomBar: Bool {
+        didSet { UserDefaults.standard.set(mergeBottomBar, forKey: Keys.mergeBottomBar) }
     }
 
     @Published var dynamicIslandPullDownEnabled: Bool {
@@ -1057,7 +1064,8 @@ final class SettingsManager: ObservableObject {
         lockScreenCoverLyricsEnabled = defaults.object(forKey: Keys.lockScreenCoverLyricsEnabled) as? Bool ?? false
         #endif
         lockScreenLyricsMode = defaults.string(forKey: Keys.lockScreenLyricsMode).flatMap(CarBluetoothLyricsMode.init) ?? .artist
-        safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? true
+        safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
+        mergeBottomBar = defaults.object(forKey: Keys.mergeBottomBar) as? Bool ?? true
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true
         #else
