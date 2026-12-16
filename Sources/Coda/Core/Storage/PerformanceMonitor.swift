@@ -123,6 +123,21 @@ public final class PerformanceMonitor {
         if let delta = sample() { window.add(delta) }
         let level: RunLog.Level = new.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? .warning : .info
         RunLog.write(level, .performance, "温度：\(Self.describe(old)) → \(Self.describe(new))")
+        // 温控分级（特效常态不动，达界限自动降温、恢复自动还原）：
+        // 正常/偏热=常态；严重=频谱降频至约10次/秒；危急=停频谱防闪退。
+        switch new {
+        case .critical:
+            AudioSpectrum.thermalHopFactor = 0
+            RunLog.write(.warning, .performance, "温控触发：温度危急，临时停频谱降温")
+        case .serious:
+            AudioSpectrum.thermalHopFactor = 3
+            RunLog.write(.warning, .performance, "温控触发：温度严重，频谱降频降温")
+        default:
+            if AudioSpectrum.thermalHopFactor != 1 {
+                AudioSpectrum.thermalHopFactor = 1
+                RunLog.write(.info, .performance, "温控恢复：温度回落，效果还原")
+            }
+        }
         flush(reason: "温度变化")
     }
 

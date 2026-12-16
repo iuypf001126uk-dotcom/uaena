@@ -85,6 +85,12 @@ final class AudioSpectrum {
         set { samplingEnabled.withLock { $0 = newValue } }
     }
 
+    /// 温控分级：1=常态，3=严重降频，0=危急停频谱（温度恢复自动还原）。
+    private nonisolated static let thermalFactor = OSAllocatedUnfairLock(initialState: 1)
+    nonisolated static var thermalHopFactor: Int {
+        get { thermalFactor.withLock { $0 } }
+        set { thermalFactor.withLock { $0 = newValue } }
+    }
     private var isBackgroundBypassed = false
     private var isPowerSaverBypassed = false
 
@@ -510,7 +516,9 @@ private final class SpectrumStore: @unchecked Sendable {
                     // 运用得当：FFT 降到约 29 次/秒（视觉 30fps 足够，
                     // 频谱条/背景光效不砍），无效功耗降约 2/3。
                     let baseHop = sampleRate > 60_000 ? max(1, Int((sampleRate / 48_000).rounded())) : 1
-                    let hopMultiplier = baseHop * 3
+                    let thermal = AudioSpectrum.thermalHopFactor
+                    guard thermal > 0 else { hopCounter = 0; memmove(ring, ring.advanced(by: n / 2), n / 2 * MemoryLayout<Float>.size); ringFill = n / 2; continue }
+                    let hopMultiplier = baseHop * 3 * thermal
                     hopCounter += 1
                     if hopCounter >= hopMultiplier {
                         analyze(blockFrames: (n / 2) * hopCounter)
