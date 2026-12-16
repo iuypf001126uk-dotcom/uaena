@@ -70,7 +70,7 @@ struct UaenaTogetherView: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 56, height: 56)
-                .compatGlass(interactive: false, in: Circle())
+                .compatGlass(interactive: false, in: Circle(), extraFaceOpacity: 0.55)
             VStack(alignment: .leading, spacing: 4) {
                 Text("一起听")
                     .font(.system(size: 22, weight: .bold))
@@ -86,7 +86,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
     }
 
     private var joinCard: some View {
@@ -134,7 +134,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
     }
 
     private var roomCard: some View {
@@ -241,7 +241,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
     }
 
     private var nowPlayingCard: some View {
@@ -311,7 +311,7 @@ struct UaenaTogetherView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
     }
 
     private func controlButton(icon: String, size: CGFloat, action: @escaping () -> Void) -> some View {
@@ -367,7 +367,7 @@ struct UaenaTogetherView: View {
                 }
             }
             .padding(16)
-            .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
         }
     }
 
@@ -408,7 +408,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.55)
     }
 
     private func runSearch() {
@@ -470,9 +470,14 @@ private struct TogetherTitleModifier: ViewModifier {
 struct UaenaTogetherFloatingHost: View {
     @ObservedObject private var manager = UaenaTogetherManager.shared
     @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.colorScheme) private var colorScheme
     @State private var expanded = false
     @State private var dragOffset: CGSize = .zero
     @State private var settledOffset: CGSize = .zero
+    @State private var dragging = false
+    @State private var restoredPosition = false
+    @AppStorage("uaena.together.floatDX") private var savedDX: Double = 0
+    @AppStorage("uaena.together.floatDY") private var savedDY: Double = 0
 
     private var visible: Bool { settings.togetherEnabled && manager.remoteEnabled }
 
@@ -481,7 +486,7 @@ struct UaenaTogetherFloatingHost: View {
             if visible {
                 ZStack(alignment: .bottomTrailing) {
                     if expanded {
-                        Color.black.opacity(0.28)
+                        Color.black.opacity(0.45)
                             .ignoresSafeArea()
                             .onTapGesture { expanded = false }
                             .transition(.opacity)
@@ -492,7 +497,7 @@ struct UaenaTogetherFloatingHost: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
-                        floatingButton
+                        floatingButton(screen: proxy.size)
                             .offset(x: settledOffset.width + dragOffset.width,
                                     y: settledOffset.height + dragOffset.height)
                             .padding(.trailing, 14)
@@ -504,6 +509,12 @@ struct UaenaTogetherFloatingHost: View {
                 .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
                 .onChange(of: visible) { isVisible in
                     if !isVisible { expanded = false }
+                }
+                .onAppear {
+                    if !restoredPosition {
+                        restoredPosition = true
+                        settledOffset = CGSize(width: savedDX, height: savedDY)
+                    }
                 }
             }
         }
@@ -518,13 +529,14 @@ struct UaenaTogetherFloatingHost: View {
         }
     }
 
-    private var floatingButton: some View {
+    private func floatingButton(screen: CGSize) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "person.2.wave.2.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.accent)
             Text(manager.inRoom ? "一起听 \(manager.members.count)人" : "一起听")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.primary)
             if manager.phase == .reconnecting {
                 ProgressView().controlSize(.small)
             } else if manager.inRoom {
@@ -536,24 +548,46 @@ struct UaenaTogetherFloatingHost: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .compatGlass(interactive: true, in: Capsule())
-        .contentShape(Capsule())
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-        .onTapGesture { expanded = true }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in dragOffset = value.translation }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .background {
+            Capsule().fill(.regularMaterial)
+            Capsule().fill(colorScheme == .dark ? Color.black.opacity(0.72) : Color.white.opacity(0.88))
+        }
+        .overlay { Capsule().stroke(Color.primary.opacity(0.16), lineWidth: 1) }
+        .contentShape(Capsule().inset(by: -14))
+        .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
+        .scaleEffect(dragging ? 1.06 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: dragging)
+        // 单手势区分点击/拖动：移动超过 8pt 才算拖动跟手，松手未拖动才打开，
+        // 避免点击与拖动、页面滚动手势互相抢占导致不好拖。
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { value in
+                    let d = hypot(value.translation.width, value.translation.height)
+                    if d > 8 { dragging = true }
+                    if dragging { dragOffset = value.translation }
+                }
                 .onEnded { value in
-                    // 松手贴边：横向吸附左右边缘（offset 归零为右下默认位），
-                    // 纵向保留拖动位置并钳制，避免挡住底栏。
-                    let newY = min(max(settledOffset.height + value.translation.height, -420), 60)
-                    let snapRight = value.translation.width > -60
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        settledOffset = CGSize(width: snapRight ? 0 : -260, height: newY)
+                    if !dragging {
+                        expanded = true
+                        return
+                    }
+                    dragging = false
+                    // 松手贴边：按胶囊中心所在半屏吸附左右边缘，纵向钳制在可视区。
+                    let capsuleWidth: CGFloat = manager.inRoom ? 150 : 118
+                    let totalX = settledOffset.width + value.translation.width
+                    let centerX = screen.width - 14 - capsuleWidth / 2 + totalX
+                    let snapRight = centerX > screen.width / 2
+                    let leftX = -(screen.width - 28 - capsuleWidth)
+                    let newY = min(max(settledOffset.height + value.translation.height,
+                                       -(screen.height - 360)), 110)
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        settledOffset = CGSize(width: snapRight ? 0 : leftX, height: newY)
                         dragOffset = .zero
                     }
+                    savedDX = Double(snapRight ? 0 : leftX)
+                    savedDY = Double(newY)
                 }
         )
         .accessibilityLabel("一起听悬浮入口")
@@ -592,7 +626,16 @@ struct UaenaTogetherFloatingHost: View {
             UaenaTogetherView(embedded: true)
         }
         .frame(maxHeight: maxHeight)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.regularMaterial)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(colorScheme == .dark ? Color.black.opacity(0.78) : Color.white.opacity(0.92))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(Color.primary.opacity(0.14), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
     }
 }

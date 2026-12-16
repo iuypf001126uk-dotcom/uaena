@@ -223,8 +223,8 @@ struct TabSelectionPill: View {
 /// Shared floating glass material for the tab capsule.
 struct LegacyTabSurface: ViewModifier {
     func body(content: Content) -> some View {
-        // 底部两栏透明模糊都 +5%（面不透明度 0.01→0.06）：导航栏与迷你听歌栏一致。
-        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.05))
+        // 底部两栏不透明度再 +5%（148：extraFaceOpacity 0.05→0.10，面不透明度 0.06→0.11）：导航栏与迷你听歌栏一致，只调玻璃参数零新增采样。
+        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.10))
     }
 }
 
@@ -265,7 +265,7 @@ struct IOSMiniPlayerBar: View {
             // own views, and the zoom then flies a bare bar on an opaque white backing.
             content
                 .blocksTouchPassThrough(in: Capsule())
-                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: 0.05))
+                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: 0.10))
                 .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))
         } else {
             content
@@ -604,7 +604,7 @@ private struct LandscapeShortcutCapsule: View {
         .frame(width: barWidth, height: barHeight)
         // Inside the glass, so it reads the scheme the glass hands its content.
         .background { GlassSchemeReader(scheme: $glassScheme) }
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: false))
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: false, extraFaceOpacity: 0.10))
         .accessibilityRepresentation {
             HStack(spacing: 0) {
                 ForEach(items, id: \.self) { item in
