@@ -2,7 +2,7 @@ name: Uaena iOS IPA (unsigned)
 on:
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pool: [macos-15-intel]
+        pool: [macos-26, macos-15, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.pool }}
     timeout-minutes: 60
     steps:
@@ -72,14 +72,3 @@ jobs:
           name: UaenaMusic-unsigned-${{ matrix.pool }}
           path: dist/*.ipa
           if-no-files-found: error
-
-      - name: Push IPA to temporary artifact branch (blob download unreachable locally)
-        run: |
-          git config user.name "uaena-ci"
-          git config user.email "ci@uaena.local"
-          git checkout --orphan ipa-artifact-144
-          git rm -rf --cached . >/dev/null 2>&1 || true
-          cp dist/UaenaMusic-iPhone.ipa dist/UaenaMusic-iPad.ipa .
-          git add -f UaenaMusic-iPhone.ipa UaenaMusic-iPad.ipa
-          git commit -m "ipa artifact 0.5.16/144 run ${{ github.run_id }}"
-          git push -f origin ipa-artifact-144
