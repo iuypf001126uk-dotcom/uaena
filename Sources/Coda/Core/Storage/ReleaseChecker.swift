@@ -56,27 +56,41 @@ enum ReleaseChecker {
     }
 }
 
-/// 远程更新开关（助理远程可控）：remote-config.json 的 update 节点。
-/// enabled=false 时自动检查不弹窗；forced=true 且当前版本低于 minVersion
-/// 时弹窗不给「稍后」。拉不到/解析失败一律按默认（可更新、不强制），
-/// 绝不因配置问题把用户挡在门外。
+/// 远程更新分级（用户定版 2026-12-16）：remote-config.json 的 update 节点。
+/// - 软更新（默认 mode="soft"）：毛玻璃弹窗提示，下载IPA/跳转商店/稍后，
+///   可跳过不挡使用；普通功能/优化/音源/界面更新走软更新，每日源发布默认软。
+/// - 强更新（mode="forced"，兼容旧 forced=true）：弹窗不可跳过，必须更新到
+///   minVersion 才能继续；只用于闪退打不开/播放全坏/协议不兼容/安全风险/
+///   旧源失效，且必须带 minVersion 与 reason 原因文案，缺一按软更新处理。
+/// enabled=false 时自动检查不弹窗。拉不到/解析失败一律软更新，
+/// 绝不因配置问题把用户挡在门外；强更开关用户说开才开、说关就关。
 struct RemoteUpdateConfig: Decodable {
     struct Update: Decodable {
         var enabled: Bool = true
+        var mode: String?
         var forced: Bool = false
         var minVersion: String = "0"
-        enum CodingKeys: String, CodingKey { case enabled, forced, minVersion }
+        var reason: String?
+        enum CodingKeys: String, CodingKey { case enabled, mode, forced, minVersion, reason }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+            mode = try c.decodeIfPresent(String.self, forKey: .mode)
             forced = try c.decodeIfPresent(Bool.self, forKey: .forced) ?? false
             minVersion = try c.decodeIfPresent(String.self, forKey: .minVersion) ?? "0"
+            reason = try c.decodeIfPresent(String.self, forKey: .reason)
         }
+        var wantsForced: Bool { mode == "forced" || (mode == nil && forced) }
     }
     var update: Update?
     var isEnabled: Bool { update?.enabled ?? true }
+    var forcedReason: String? {
+        guard let reason = update?.reason?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !reason.isEmpty else { return nil }
+        return reason
+    }
     var isForced: Bool {
-        guard let u = update, u.forced else { return false }
+        guard let u = update, u.enabled, u.wantsForced, forcedReason != nil else { return false }
         return ReleaseChecker.isNewer(u.minVersion, than: ReleaseChecker.currentVersion)
     }
     static let fallback = RemoteUpdateConfig(update: nil)

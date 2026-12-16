@@ -22,6 +22,7 @@ final class IOSUpdater: NSObject, ObservableObject {
     @Published var phase: Phase = .idle
     @Published var showSheet = false
     @Published var forcedUpdate = false
+    @Published var forcedReason: String?
 
     private var downloadTask: URLSessionDownloadTask?
     private var progressContinuation: CheckedContinuation<URL, Error>?
@@ -52,6 +53,7 @@ final class IOSUpdater: NSObject, ObservableObject {
                 return
             }
             forcedUpdate = remote.isForced
+            forcedReason = remote.isForced ? remote.forcedReason : nil
             do {
                 let latest = try await ReleaseChecker.latest()
                 if ReleaseChecker.isNewer(latest.version, than: ReleaseChecker.currentVersion) {
@@ -195,6 +197,12 @@ struct IOSUpdaterSheet: View {
                     Text("发现新版本 \(release.version)").font(Theme.Typography.cardTitle)
                     Text("当前版本 \(ReleaseChecker.currentVersion)")
                         .font(Theme.Typography.caption).foregroundStyle(.secondary)
+                    if updater.forcedUpdate, let reason = updater.forcedReason {
+                        Text("必须更新：\(reason)")
+                            .font(Theme.Typography.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 primaryButton("下载 IPA") { updater.download(release) }
                 Button("跳转商店") { updater.openReleasePage(release) }
@@ -223,7 +231,11 @@ struct IOSUpdaterSheet: View {
                     .font(.system(size: 40)).foregroundStyle(.orange)
                 Text(message).font(Theme.Typography.secondary)
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                doneButton
+                if updater.forcedUpdate {
+                    primaryButton("重试") { updater.check(interactive: true) }
+                } else {
+                    doneButton
+                }
 
             case .idle:
                 EmptyView()

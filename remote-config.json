@@ -1,8 +1,10 @@
 {
   "update": {
     "enabled": true,
+    "mode": "soft",
     "forced": false,
-    "minVersion": "0.5.16"
+    "minVersion": "0.5.16",
+    "reason": ""
   },
   "together": {
     "enabled": true,
