@@ -36,10 +36,11 @@ struct LegacyGlassBackground<S: Shape>: View {
 
     var body: some View {
         let dark = colorScheme == .dark
+        let face: Double = GlassSurfaceStyle.faceOpacity(dark: dark) * (1.0 - transparency) * 5.0
+        let faceColor: Color = dark ? Color.black : Color.white
         surface
             .overlay {
-                shape.fill((dark ? Color.black : .white)
-                    .opacity(GlassSurfaceStyle.faceOpacity(dark: dark) * (1 - transparency) * 5))
+                shape.fill(faceColor.opacity(face))
             }
             .overlay {
                 shape.fill(LinearGradient(
