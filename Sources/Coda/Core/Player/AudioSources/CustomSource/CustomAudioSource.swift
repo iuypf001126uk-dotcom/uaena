@@ -231,23 +231,43 @@ struct CustomAudioSource: AudioSource {
     /// Loads every script once (in parallel) and works out the tiers each
     /// entry asks; a script that fails to load, or a platform it does not
     /// serve, answers no round.
+    /// How long prepare waits for scripts to load before racing with the
+    /// ones already ready; a slow script (e.g. an init that times out at
+    /// 12s) must not hold the whole custom race past its window. It joins
+    /// the next resolve once its runtime is cached. Load waiters are not
+    /// cancellation-responsive (they await a shared load task), so this
+    /// polls a box instead of cancelling a task group.
+    static let prepareTimeout: TimeInterval = 1.5
+
+    private final class PrepareBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var loaded: [String: Result<LoadedScriptRuntime, Error>] = [:]
+        func put(_ outcome: ScriptLoadOutcome) {
+            lock.lock(); loaded[outcome.id] = outcome.result; lock.unlock()
+        }
+        var snapshot: [String: Result<LoadedScriptRuntime, Error>] {
+            lock.lock(); defer { lock.unlock() }; return loaded
+        }
+    }
+
     private static func prepare(_ states: [EntryState], goal: QualityRace.Goal, store: CustomSourceStore) async {
         let scripts = Array(Set(states.map(\.entry.scriptID)))
-        let loaded: [String: Result<LoadedScriptRuntime, Error>] = await withTaskGroup(of: ScriptLoadOutcome.self) { group in
-            for id in scripts {
-                group.addTask {
-                    do {
-                        let (runtime, capabilities) = try await store.runtime(for: id)
-                        return ScriptLoadOutcome(id: id, result: .success(LoadedScriptRuntime(runtime: runtime, capabilities: capabilities)))
-                    } catch {
-                        return ScriptLoadOutcome(id: id, result: .failure(error))
-                    }
+        let box = PrepareBox()
+        for id in scripts {
+            Task {
+                do {
+                    let (runtime, capabilities) = try await store.runtime(for: id)
+                    box.put(ScriptLoadOutcome(id: id, result: .success(LoadedScriptRuntime(runtime: runtime, capabilities: capabilities))))
+                } catch {
+                    box.put(ScriptLoadOutcome(id: id, result: .failure(error)))
                 }
             }
-            var loaded: [String: Result<LoadedScriptRuntime, Error>] = [:]
-            for await outcome in group { loaded[outcome.id] = outcome.result }
-            return loaded
         }
+        let deadline = Date().addingTimeInterval(prepareTimeout)
+        while box.snapshot.count < scripts.count, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let loaded = box.snapshot
         for state in states {
             switch loaded[state.entry.scriptID] {
             case .success(let bundle)?:

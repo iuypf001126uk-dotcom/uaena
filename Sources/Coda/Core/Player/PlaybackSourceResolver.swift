@@ -115,7 +115,7 @@ enum PlaybackSourceResolver {
     /// Once every platform has answered and the best falls short of the
     /// expected tier, how long the custom sources still have to beat it,
     /// rather than the rest of the race's window.
-    static let catchUp: TimeInterval = 2.5
+    static let catchUp: TimeInterval = 1.4
 
     /// Asks the track's own platform.
     static func official(_ track: Track) async -> Official {

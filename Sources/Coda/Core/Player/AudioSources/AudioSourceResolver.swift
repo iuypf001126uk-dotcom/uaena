@@ -311,7 +311,7 @@ actor AudioSourceFailureMemory {
 /// `slowGrace` seconds the race looks on for one that plays straight away.
 enum QualityRace {
     /// How long a ready answer below the expected tier waits for a better one.
-    static let window: TimeInterval = 4.0
+    static let window: TimeInterval = 3.2
     /// How long a ready answer that meets the tier waits for the spatial mix.
     static let spatialWindow: TimeInterval = 2.0
     /// How long a slow answer that meets the goal waits for a quick one.
