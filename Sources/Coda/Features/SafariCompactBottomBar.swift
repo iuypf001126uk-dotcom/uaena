@@ -27,6 +27,7 @@ struct SafariCompactBottomBar: View {
     @State private var dragOffset: CGSize = .zero
     @State private var activeSwipeHint: String?
     @State private var swipeUpHapticFired = false
+    @StateObject private var scrollWatcher = BottomBarScrollWatcher()
 
     private let circleSize: CGFloat = 48
     private let capsuleHeight: CGFloat = 52
@@ -131,10 +132,15 @@ struct SafariCompactBottomBar: View {
         .zIndex(50)
         .animation(.interactiveSpring(response: 0.42, dampingFraction: 0.82), value: collapsed)
         .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.78), value: dragOffset)
-        .onAppear { scheduleCollapse() }
+        .onAppear {
+            scheduleCollapse()
+            scrollWatcher.onScrollDown = { collapseNow() }
+            scrollWatcher.onScrollStop = { expand() }
+            scrollWatcher.start()
+        }
         .onChange(of: player.isPlaying) { _ in scheduleCollapse() }
         .onChange(of: selectedTab) { _ in expand() }
-        .onDisappear { collapseTask?.cancel() }
+        .onDisappear { collapseTask?.cancel(); scrollWatcher.stop() }
         .animation(.easeOut(duration: 0.16), value: activeSwipeHint)
     }
 
@@ -291,7 +297,12 @@ struct SafariCompactBottomBar: View {
         scheduleCollapse()
     }
 
-    /// 播放停留 5 秒自动合并收起；暂停/无歌保持展开方便导航。
+    private func collapseNow() {
+        collapseTask?.cancel()
+        if player.hasCurrentTrack { collapsed = true }
+    }
+
+    /// 静止 4 秒自动合二为一；暂停/无歌保持展开方便导航。
     private func scheduleCollapse() {
         collapseTask?.cancel()
         guard player.isPlaying, player.hasCurrentTrack else {
@@ -299,7 +310,7 @@ struct SafariCompactBottomBar: View {
             return
         }
         collapseTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled, player.isPlaying else { return }
             collapsed = true
         }
@@ -312,6 +323,60 @@ struct SafariCompactBottomBar: View {
     private func triggerLightHaptic() {
         let impact = UIImpactFeedbackGenerator(style: .light)
         impact.impactOccurred()
+    }
+}
+
+/// 页面滚动监听：向下滚动收起底栏，停止滚动展开（随后静止计时合二为一）。
+@MainActor
+final class BottomBarScrollWatcher: ObservableObject {
+    var onScrollDown: (() -> Void)?
+    var onScrollStop: (() -> Void)?
+    private var timer: Timer?
+    private var lastOffset: CGFloat?
+    private var lastMoveAt = Date.distantPast
+    private var wasScrolling = false
+
+    func start() {
+        stop()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+    func stop() { timer?.invalidate(); timer = nil }
+
+    private func tick() {
+        guard let scroll = Self.mainScrollView() else { return }
+        let offset = scroll.contentOffset.y
+        defer { lastOffset = offset }
+        guard let last = lastOffset else { return }
+        let delta = offset - last
+        if delta > 6 {
+            lastMoveAt = Date()
+            if !wasScrolling { wasScrolling = true }
+            onScrollDown?()
+        } else if abs(delta) > 2 {
+            lastMoveAt = Date()
+            wasScrolling = true
+        } else if wasScrolling, Date().timeIntervalSince(lastMoveAt) > 0.6 {
+            wasScrolling = false
+            onScrollStop?()
+        }
+    }
+
+    private static func mainScrollView() -> UIScrollView? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var best: UIScrollView?
+        var bestArea: CGFloat = 0
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
+               scroll.contentSize.height > scroll.bounds.height + 40 {
+                let area = scroll.bounds.width * scroll.bounds.height
+                if area > bestArea { bestArea = area; best = scroll }
+            }
+            view.subviews.forEach(walk)
+        }
+        for scene in scenes { scene.windows.forEach(walk) }
+        return best
     }
 }
 
