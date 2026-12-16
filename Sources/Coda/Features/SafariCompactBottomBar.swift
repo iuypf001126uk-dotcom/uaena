@@ -411,7 +411,7 @@ struct MergeBottomBar: View {
 
     /// 静止两栏：上听歌迷你栏，下导航栏。
     private var twoBars: some View {
-        VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
+        VStack(spacing: 12) {
             miniBar(presentation: .legacyOverlay)
                 .frame(height: Theme.Layout.FloatingChrome.miniPlayerHeight)
             GlassTabBar(items: IOSTab.barItems, selection: $selectedTab, onReselect: onReselect)
@@ -428,7 +428,7 @@ struct MergeBottomBar: View {
             circleButton(tab: .library)
         }
         .padding(5)
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.05))
     }
 
     private func miniBar(presentation: IOSMiniPlayerBar.Presentation) -> some View {

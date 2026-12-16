@@ -49,7 +49,7 @@ struct NowPlayingFluidBackground: View {
                 dark: colorScheme == .dark, increasedContrast: contrast == .increased,
                 reduceMotion: reduceMotion)
                 .ignoresSafeArea()
-                .opacity(backgroundStore.isGlobalActive ? 0.45 : 1)
+                .opacity(backgroundStore.isGlobalActive ? 0.65 : 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

@@ -242,8 +242,8 @@ extension View {
     }
 
     /// Native glass on new systems, with the same fallback recipe across devices.
-    func compatGlass(interactive: Bool = false, in shape: some Shape) -> some View {
-        modifier(CompatibleGlassSurface(shape: shape, interactive: interactive))
+    func compatGlass(interactive: Bool = false, in shape: some Shape, extraFaceOpacity: Double = 0) -> some View {
+        modifier(CompatibleGlassSurface(shape: shape, interactive: interactive, extraFaceOpacity: extraFaceOpacity))
     }
 
     /// Associates a glass control with a morphing identity on OS 26+.
@@ -285,6 +285,8 @@ struct CompatGlassGroup<Content: View>: View {
 private struct CompatibleGlassSurface<S: Shape>: ViewModifier {
     let shape: S
     let interactive: Bool
+    var extraFaceOpacity: Double = 0
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
@@ -299,21 +301,23 @@ private struct CompatibleGlassSurface<S: Shape>: ViewModifier {
     @ViewBuilder
     private func nativeOrLegacy(_ content: Content) -> some View {
         #if compiler(<6.2)
-        content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive))
+        content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive, extraFaceOpacity: extraFaceOpacity))
         #elseif os(macOS)
         if #available(macOS 26.0, *) {
             content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                .background { shape.fill((colorScheme == .dark ? Color.black : Color.white).opacity(extraFaceOpacity)) }
         } else {
-            content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive))
+            content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive, extraFaceOpacity: extraFaceOpacity))
         }
         #elseif os(iOS)
         if #available(iOS 26.0, *) {
             content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                .background { shape.fill((colorScheme == .dark ? Color.black : Color.white).opacity(extraFaceOpacity)) }
         } else {
-            content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive))
+            content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive, extraFaceOpacity: extraFaceOpacity))
         }
         #else
-        content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive))
+        content.modifier(LegacyGlassSurface(shape: shape, interactive: interactive, extraFaceOpacity: extraFaceOpacity))
         #endif
     }
 }

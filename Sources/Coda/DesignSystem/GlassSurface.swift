@@ -28,6 +28,8 @@ struct LegacyGlassBackground<S: Shape>: View {
     let shape: S
     var light: CGPoint?
     var glow: Double = 0
+    /// 额外面不透明度（导航栏模糊 +5% 用 0.05，其余 0）。
+    var extraFaceOpacity: Double = 0
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
     private var transparency: Double {
@@ -36,7 +38,7 @@ struct LegacyGlassBackground<S: Shape>: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        let face: Double = GlassSurfaceStyle.faceOpacity(dark: dark) * (1.0 - transparency) * 5.0 + 0.01
+        let face: Double = GlassSurfaceStyle.faceOpacity(dark: dark) * (1.0 - transparency) * 5.0 + 0.01 + extraFaceOpacity
         let faceColor: Color = dark ? Color.black : Color.white
         surface
             .overlay {
@@ -146,6 +148,7 @@ private struct LegacyGlassInteractiveBackground<S: Shape>: View {
 struct LegacyGlassSurface<S: Shape>: ViewModifier {
     let shape: S
     let interactive: Bool
+    var extraFaceOpacity: Double = 0
 
     #if os(macOS)
     @State private var hover = LegacyGlassHoverState()
@@ -205,13 +208,13 @@ struct LegacyGlassSurface<S: Shape>: ViewModifier {
         } else {
             content
                 .background {
-                    LegacyGlassBackground(shape: shape, light: nil, glow: 0)
+                    LegacyGlassBackground(shape: shape, light: nil, glow: 0, extraFaceOpacity: extraFaceOpacity)
                 }
         }
         #else
         content
             .background {
-                LegacyGlassBackground(shape: shape, light: light, glow: glow)
+                LegacyGlassBackground(shape: shape, light: light, glow: glow, extraFaceOpacity: extraFaceOpacity)
             }
         #endif
     }
@@ -332,6 +335,7 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
     /// without the drawn shadow: the zoom only takes the glass, so the shadow would stay
     /// behind as an empty capsule, and a source wrapped around both is not found.
     var isZoomSource = false
+    var extraFaceOpacity: Double = 0
     @Environment(\.colorScheme) private var colorScheme
 
     @ViewBuilder
@@ -339,7 +343,7 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
         #if os(macOS)
         if #unavailable(macOS 26.0) {
             content
-                .compatGlass(interactive: interactive, in: shape)
+                .compatGlass(interactive: interactive, in: shape, extraFaceOpacity: extraFaceOpacity)
                 .clipShape(shape)
                 .background {
                     StaticDropShadow(shape: shape,
@@ -365,10 +369,10 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
         #if os(iOS)
         if #available(iOS 26.0, *) {
             if interactive {
-                content.compatGlass(interactive: true, in: shape)
+                content.compatGlass(interactive: true, in: shape, extraFaceOpacity: extraFaceOpacity)
                     .shadow(color: shadow, radius: 12, y: 4)
             } else {
-                content.compatGlass(in: shape)
+                content.compatGlass(in: shape, extraFaceOpacity: extraFaceOpacity)
                     .clipShape(shape)
                     .shadow(color: shadow, radius: 12, y: 4)
             }
@@ -376,7 +380,7 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
             // The legacy glass blurs whatever passes under it, so a shadow
             // taken from the glass itself was recomputed offscreen on every
             // frame of every scroll, across the whole sidebar and dock.
-            content.compatGlass(interactive: interactive, in: shape)
+            content.compatGlass(interactive: interactive, in: shape, extraFaceOpacity: extraFaceOpacity)
                 .clipShape(shape)
                 .background {
                     if !isSystemZoomSource {
@@ -386,10 +390,10 @@ struct FloatingGlassSurface<S: Shape>: ViewModifier {
         }
         #else
         if #available(macOS 26.0, *), interactive {
-            content.compatGlass(interactive: true, in: shape)
+            content.compatGlass(interactive: true, in: shape, extraFaceOpacity: extraFaceOpacity)
                 .shadow(color: shadow, radius: 12, y: 4)
         } else {
-            content.compatGlass(interactive: interactive, in: shape)
+            content.compatGlass(interactive: interactive, in: shape, extraFaceOpacity: extraFaceOpacity)
                 .clipShape(shape)
                 .shadow(color: shadow, radius: 12, y: 4)
         }

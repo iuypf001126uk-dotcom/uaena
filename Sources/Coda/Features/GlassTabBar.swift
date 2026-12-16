@@ -217,7 +217,8 @@ struct TabSelectionPill: View {
 /// Shared floating glass material for the tab capsule.
 struct LegacyTabSurface: ViewModifier {
     func body(content: Content) -> some View {
-        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+        // 底部导航栏透明模糊 +5%（面不透明度 0.01→0.06），迷你听歌栏不动。
+        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.05))
     }
 }
 
