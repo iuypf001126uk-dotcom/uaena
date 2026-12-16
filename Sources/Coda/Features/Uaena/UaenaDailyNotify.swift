@@ -211,7 +211,7 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
         let request = UNNotificationRequest(identifier: Self.requestID, content: content, trigger: trigger)
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.requestID])
-        center.add(request)
+        try? await center.add(request)
         #endif
     }
 

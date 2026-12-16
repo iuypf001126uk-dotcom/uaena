@@ -137,8 +137,7 @@ struct PlaybackSourcePicker: View {
         .frame(minWidth: 520, idealWidth: 560, minHeight: 560, idealHeight: 680)
         #endif
         #if os(iOS)
-        .presentationBackground(.ultraThinMaterial.opacity(0.55))
-        .presentationCornerRadius(28)
+        .modifier(UaenaHighTransparencySheet())
         #endif
         .task { reloadOfficial() }
         .task { await loadLocal() }
@@ -708,5 +707,18 @@ private struct PlaybackSourceAccountHeader: View {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .stroke(tint.opacity(0.8), lineWidth: 1)
             )
+    }
+}
+
+/// 高透毛玻璃弹窗背景（iOS 16.4+ presentationBackground，低版本回退材质）。
+private struct UaenaHighTransparencySheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationBackground(.ultraThinMaterial.opacity(0.55))
+                .presentationCornerRadius(28)
+        } else {
+            content.background(.ultraThinMaterial.opacity(0.55))
+        }
     }
 }
