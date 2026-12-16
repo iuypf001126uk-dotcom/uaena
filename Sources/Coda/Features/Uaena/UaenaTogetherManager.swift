@@ -501,14 +501,24 @@ final class UaenaTogetherManager: ObservableObject {
     }
 
     private func applyRemoteState(_ state: TogetherRoomState, origin: String?, force: Bool) {
-        RunLog.info(.app, "一起听应用远程状态 seq=\(state.seq ?? -1) force=\(force) 有歌=\(state.track != nil) playing=\(state.playing ?? false)")
+        let isOwnEcho = origin != nil && origin == myId
+        RunLog.info(.app, "一起听应用远程状态 seq=\(state.seq ?? -1) force=\(force) 歌=\(state.track?.title ?? "无") playing=\(state.playing ?? false) 来源=\(isOwnEcho ? "自己" : "对方")")
         roomState = state
         if let seq = state.seq {
             guard force || seq > lastAppliedSeq else { return }
             lastAppliedSeq = seq
         }
-        // 自己发出的控制回声：本地已先行执行，只校准不重复 seek。
-        if let origin, let myId, origin == myId, !force { return }
+        // 自己发出的控制回声：本地已先行执行（切歌/暂停/seek 都先行），
+        // 同一首歌只更新房间状态、不重复 seek。151 修：此前无条件 return，
+        // 下一首/点队列只发控制靠回声切歌，结果本地永远不切、房间状态
+        // 独自往前走，悬浮窗显示的歌与实际播放对不上。现在本地先行切，
+        // 回声与本地不一致时兜底切过去；但比最近一次广播更旧的回声
+        // （快速连切时迟到的）不许把新歌覆盖回去。
+        if isOwnEcho, !force {
+            let localIdentity = PlayerService.shared.currentTrack.map { TogetherWireTrack(track: $0).identity }
+            guard let wire = state.track, wire.identity != localIdentity else { return }
+            if let last = lastBroadcastTrackIdentity, last != wire.identity { return }
+        }
 
         applyingRemoteUntil = Date().addingTimeInterval(2.5)
         let player = PlayerService.shared
@@ -569,7 +579,12 @@ final class UaenaTogetherManager: ObservableObject {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled, let self, self.phase == .inRoom,
                       let state = self.roomState, state.playing == true,
-                      PlayerService.shared.isPlaying else { continue }
+                      PlayerService.shared.isPlaying,
+                      // 只校准同一首歌：房间状态与本地不一致时绝不 seek
+                      // 本地正在播的歌（151 前会把进度反复拽回开头）。
+                      let wire = state.track,
+                      PlayerService.shared.currentTrack.map({ TogetherWireTrack(track: $0).identity }) == wire.identity
+                else { continue }
                 let target = self.targetPosition(of: state)
                 if abs(PlayerService.shared.progress - target) > 1.2 {
                     self.alignPosition(to: target)
@@ -590,15 +605,25 @@ final class UaenaTogetherManager: ObservableObject {
                 let wire = TogetherWireTrack(track: track)
                 guard wire.identity != self.lastBroadcastTrackIdentity else { return }
                 self.lastBroadcastTrackIdentity = wire.identity
-                self.lastBroadcastPlaying = true
-                let queue = Array(player.activeQueue.prefix(200)).map { TogetherWireTrack(track: $0) }
-                self.sendControl("set_track", extra: [
-                    "track": Self.jsonObject(wire),
-                    "queue": queue.map { Self.jsonObject($0) },
-                    "positionSec": 0,
-                    "playing": true,
-                ])
-                RunLog.info(.app, "一起听广播切歌：\(wire.title)")
+                // 延后一小步再广播：$currentTrack 触发时 progress 还没
+                // 更新成新歌的（恢复播放 resumeAt=113 时旧代码写死
+                // positionSec=0，漂移校准把进度拽回 1 秒）。等 progress
+                // 落定后带真实位置/播放状态发；期间又切歌则放弃旧广播。
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    guard let self, self.phase == .inRoom,
+                          player.currentTrack.map({ TogetherWireTrack(track: $0).identity }) == wire.identity,
+                          Date() > self.applyingRemoteUntil else { return }
+                    self.lastBroadcastPlaying = player.isPlaying
+                    let queue = Array(player.activeQueue.prefix(200)).map { TogetherWireTrack(track: $0) }
+                    self.sendControl("set_track", extra: [
+                        "track": Self.jsonObject(wire),
+                        "queue": queue.map { Self.jsonObject($0) },
+                        "positionSec": player.progress,
+                        "playing": player.isPlaying,
+                    ])
+                    RunLog.info(.app, "一起听广播切歌：\(wire.title) at=\(Int(player.progress))")
+                }
             }
             .store(in: &cancellables)
 
@@ -629,15 +654,61 @@ final class UaenaTogetherManager: ObservableObject {
         player.togglePlayPause()
     }
 
+    /// 本地先行切到房间队列的某一首，再广播控制；回声回来时本地已是
+    /// 这首，不再靠回声切歌（151 修悬浮窗与实际播放对不上）。
+    /// 本地解析不了时仍发控制，对方照常切，房间状态不受影响。
+    private func playQueueLocally(index: Int) {
+        guard let queue = roomState?.queue, queue.indices.contains(index) else { return }
+        let wire = queue[index]
+        lastBroadcastTrackIdentity = wire.identity
+        lastBroadcastPlaying = true
+        applyingRemoteUntil = Date().addingTimeInterval(2.5)
+        let localQueue = queue.compactMap { $0.localTrack() }
+        if let start = localQueue.first(where: { TogetherWireTrack(track: $0).identity == wire.identity })
+            ?? wire.localTrack() {
+            PlayerService.shared.play(tracks: localQueue.isEmpty ? [start] : localQueue,
+                                      source: .none, startAt: start)
+            RunLog.info(.app, "一起听本地切歌：\(wire.title)（队列第 \(index + 1) 首）")
+        } else {
+            RunLog.warning(.app, "一起听本地解析失败：\(wire.platform):\(wire.id) \(wire.title)")
+        }
+    }
+
+    /// 当前歌在房间队列中的位置（以本地实际播放为准，找不到用房间索引）。
+    private var currentQueueIndex: Int {
+        if let queue = roomState?.queue,
+           let local = PlayerService.shared.currentTrack {
+            let identity = TogetherWireTrack(track: local).identity
+            if let idx = queue.firstIndex(where: { $0.identity == identity }) { return idx }
+        }
+        return roomState?.queueIndex ?? -1
+    }
+
     func next() {
         guard inRoom else { return }
-        applyingRemoteUntil = Date().addingTimeInterval(2.5)
+        let queue = roomState?.queue ?? []
+        let idx = currentQueueIndex + 1
+        if queue.indices.contains(idx) {
+            playQueueLocally(index: idx)
+        } else if queue.isEmpty {
+            // 房间还没队列（本地在播未同步）：直接切本地下一首，
+            // 观察器会把新歌广播给全房。
+            PlayerService.shared.next()
+            return
+        }
         sendControl("next")
     }
 
     func previous() {
         guard inRoom else { return }
-        applyingRemoteUntil = Date().addingTimeInterval(2.5)
+        let queue = roomState?.queue ?? []
+        let idx = currentQueueIndex - 1
+        if queue.indices.contains(idx) {
+            playQueueLocally(index: idx)
+        } else if queue.isEmpty {
+            PlayerService.shared.previous()
+            return
+        }
         sendControl("prev")
     }
 
@@ -657,7 +728,14 @@ final class UaenaTogetherManager: ObservableObject {
             if !queue.contains(where: { $0.identity == wire.identity }) {
                 queue.append(wire)
             }
+            // 本地先行立即播，不等回声（回声只更新房间状态）。
+            lastBroadcastTrackIdentity = wire.identity
+            lastBroadcastPlaying = true
             applyingRemoteUntil = Date().addingTimeInterval(2.5)
+            let localQueue = queue.compactMap { $0.localTrack() }
+            let start = localQueue.first(where: { TogetherWireTrack(track: $0).identity == wire.identity }) ?? track
+            PlayerService.shared.play(tracks: localQueue.isEmpty ? [start] : localQueue,
+                                      source: .none, startAt: start)
             sendControl("set_track", extra: [
                 "track": Self.jsonObject(wire),
                 "queue": queue.map { Self.jsonObject($0) },
@@ -677,7 +755,7 @@ final class UaenaTogetherManager: ObservableObject {
 
     func selectQueueIndex(_ index: Int) {
         guard inRoom else { return }
-        applyingRemoteUntil = Date().addingTimeInterval(2.5)
+        playQueueLocally(index: index)
         sendControl("select", extra: ["queueIndex": index])
     }
 

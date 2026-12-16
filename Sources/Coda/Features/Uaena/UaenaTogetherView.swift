@@ -257,9 +257,15 @@ struct UaenaTogetherView: View {
 
     private var nowPlayingCard: some View {
         VStack(spacing: 14) {
-            if let wire = manager.roomState?.track {
+            // 当前歌曲以本地实际播放为准（与迷你栏/进度/播控同一来源，
+            // 切歌实时刷新）；本地没歌时才显示房间状态的歌。
+            // 151 前标题取房间状态、进度取本地，两边能对不上。
+            let display: (title: String, artist: String, cover: URL?)? =
+                player.currentTrack.map { ($0.name, $0.artistNames, $0.album.picUrl.flatMap { URL(string: $0) }) }
+                ?? manager.roomState?.track.map { ($0.title, $0.artist, $0.coverURL) }
+            if let display {
                 HStack(spacing: 14) {
-                    CachedAsyncImage(url: wire.coverURL, animated: false) {
+                    CachedAsyncImage(url: display.cover, animated: false) {
                         Color.white.opacity(0.25)
                             .overlay {
                                 Image(systemName: "music.note")
@@ -269,10 +275,10 @@ struct UaenaTogetherView: View {
                     .frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(wire.title)
+                        Text(display.title)
                             .font(.headline)
                             .lineLimit(2)
-                        Text(wire.artist)
+                        Text(display.artist)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -339,6 +345,9 @@ struct UaenaTogetherView: View {
     @ViewBuilder
     private var queueCard: some View {
         let queue = manager.roomState?.queue ?? []
+        // 高亮以本地实际播放的歌为准（身份对），不只看房间索引，
+        // 本地切歌/自动下一首后立刻跟上。
+        let playingIdentity = player.currentTrack.map { TogetherWireTrack(track: $0).identity }
         if !queue.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("队列（\(queue.count) 首，点一首立即切）")
@@ -359,7 +368,7 @@ struct UaenaTogetherView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(wire.title)
-                                    .font(.subheadline.weight(index == (manager.roomState?.queueIndex ?? -1) ? .bold : .regular))
+                                    .font(.subheadline.weight(wire.identity == playingIdentity ? .bold : .regular))
                                     .lineLimit(1)
                                 Text(wire.artist)
                                     .font(.caption)
@@ -367,7 +376,7 @@ struct UaenaTogetherView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            if index == (manager.roomState?.queueIndex ?? -1) {
+                            if wire.identity == playingIdentity {
                                 Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "pause.fill")
                                     .foregroundStyle(Theme.accent)
                             }
@@ -499,11 +508,11 @@ struct UaenaTogetherFloatingHost: View {
     @State private var restoredPosition = false
     @AppStorage("uaena.together.floatDX") private var savedDX: Double = 0
     @AppStorage("uaena.together.floatDY") private var savedDY: Double = 0
-    /// 胶囊隐藏（长按隐藏，边缘小把手/设置里恢复；不关插件、不离房，
-    /// 连接与同步保持）。持久化，重启保持用户选择。
+    /// 胶囊隐藏（往边缘一滑隐藏，边缘小把手/设置里恢复；不关插件、
+    /// 不离房，连接与同步保持）。持久化，重启保持用户选择。
     @AppStorage("uaena.together.floatHidden") private var floatHidden = false
-    @State private var showHideMenu = false
-    @State private var suppressTapUntil = Date.distantPast
+    /// 滑出动画进行中，防重复触发/误点。
+    @State private var hiding = false
 
     private var visible: Bool { settings.togetherEnabled && manager.remoteEnabled }
 
@@ -538,15 +547,6 @@ struct UaenaTogetherFloatingHost: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
-                .confirmationDialog("隐藏一起听悬浮按钮？", isPresented: $showHideMenu, titleVisibility: .visible) {
-                    Button("隐藏") {
-                        floatHidden = true
-                        RunLog.info(.app, "一起听胶囊已隐藏（连接保持，边缘把手可恢复）")
-                    }
-                    Button("取消", role: .cancel) {}
-                } message: {
-                    Text("隐藏不离开房间、不断开同步。屏幕右边缘留一个小把手，点一下恢复；设置里也能恢复显示。")
-                }
                 .onChange(of: visible) { isVisible in
                     if !isVisible { expanded = false }
                 }
@@ -633,31 +633,73 @@ struct UaenaTogetherFloatingHost: View {
         .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
         .scaleEffect(dragging ? 1.06 : 1)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: dragging)
-        // 单手势区分点击/拖动：移动超过 8pt 才算拖动跟手，松手未拖动才打开，
-        // 避免点击与拖动、页面滚动手势互相抢占导致不好拖。
+        // 单手势区分点击/拖动/滑动隐藏：移动超过 8pt 才算拖动跟手，
+        // 松手未拖动才打开，避免点击与拖动、页面滚动手势互相抢占。
+        // 151：往边缘一滑即隐藏（不要长按）。判定（横向须占主导，
+        // |tx|>=|ty|，竖向挪位置不误藏），满足任一即隐藏：
+        // ① 快速甩向一侧：预测终点比松手点再多滑 >=50pt（速度够快），
+        //    且净横移同向 >=16pt——不用真滑出屏幕；
+        // ② 慢拖贴边：松手时胶囊外缘距该侧屏幕边缘 <=18pt，
+        //    且净横移朝该边缘 >=30pt。
+        // 普通拖动松手在中间：照旧吸附最近边缘并持久化，不隐藏。
         .highPriorityGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { value in
+                    guard !hiding else { return }
                     let d = hypot(value.translation.width, value.translation.height)
                     if d > 8 { dragging = true }
                     if dragging { dragOffset = value.translation }
                 }
                 .onEnded { value in
+                    guard !hiding else { return }
                     if !dragging {
-                        // 长按隐藏菜单刚触发时松手不打开悬浮窗。
-                        if Date() < suppressTapUntil { return }
                         expanded = true
                         return
                     }
                     dragging = false
-                    // 松手贴边：按胶囊中心所在半屏吸附左右边缘，纵向钳制在可视区。
                     let capsuleWidth: CGFloat = manager.inRoom ? 150 : 118
-                    let totalX = settledOffset.width + value.translation.width
+                    let tx = value.translation.width
+                    let ty = value.translation.height
+                    let totalX = settledOffset.width + tx
                     let centerX = screen.width - 14 - capsuleWidth / 2 + totalX
-                    let snapRight = centerX > screen.width / 2
                     let leftX = -(screen.width - 28 - capsuleWidth)
-                    let newY = min(max(settledOffset.height + value.translation.height,
+                    let newY = min(max(settledOffset.height + ty,
                                        -(screen.height - 360)), 110)
+                    // 滑动隐藏判定：side>0 朝右边缘，side<0 朝左边缘。
+                    var hideSide: CGFloat = 0
+                    if abs(tx) >= abs(ty), tx != 0 {
+                        let side: CGFloat = tx > 0 ? 1 : -1
+                        let flickExtra = (value.predictedEndTranslation.width - tx) * side
+                        let edgeGap = side > 0
+                            ? screen.width - (centerX + capsuleWidth / 2)
+                            : centerX - capsuleWidth / 2
+                        if (flickExtra >= 50 && abs(tx) >= 16)
+                            || (edgeGap <= 18 && abs(tx) >= 30) {
+                            hideSide = side
+                        }
+                    }
+                    if hideSide != 0 {
+                        // 滑出边缘动画后隐藏；位置记在隐藏侧，恢复时回原处。
+                        // 不关插件、不离房、不断同步，右边缘把手/设置可恢复。
+                        hiding = true
+                        let snapX: CGFloat = hideSide > 0 ? 0 : leftX
+                        let outX = snapX + hideSide * (capsuleWidth + 48)
+                        withAnimation(.easeIn(duration: 0.26)) {
+                            settledOffset = CGSize(width: outX, height: newY)
+                            dragOffset = .zero
+                        }
+                        savedDX = Double(snapX)
+                        savedDY = Double(newY)
+                        RunLog.info(.app, "一起听胶囊滑动隐藏（\(hideSide > 0 ? "右" : "左")边缘，连接保持，边缘把手可恢复）")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                            floatHidden = true
+                            settledOffset = CGSize(width: snapX, height: newY)
+                            hiding = false
+                        }
+                        return
+                    }
+                    // 松手贴边：按胶囊中心所在半屏吸附左右边缘，纵向钳制在可视区。
+                    let snapRight = centerX > screen.width / 2
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                         settledOffset = CGSize(width: snapRight ? 0 : leftX, height: newY)
                         dragOffset = .zero
@@ -666,15 +708,7 @@ struct UaenaTogetherFloatingHost: View {
                     savedDY = Double(newY)
                 }
         )
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.55)
-                .onEnded { _ in
-                    guard !dragging else { return }
-                    suppressTapUntil = Date().addingTimeInterval(0.8)
-                    showHideMenu = true
-                }
-        )
-        .accessibilityLabel("一起听悬浮入口，长按可隐藏")
+        .accessibilityLabel("一起听悬浮入口，往边缘滑动可隐藏")
     }
 
     private func panel(maxHeight: CGFloat) -> some View {
@@ -707,6 +741,19 @@ struct UaenaTogetherFloatingHost: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
+            .padding(.bottom, 8)
+            // 标题栏自带毛玻璃底色+分隔线：下方滚动内容（离开/解散
+            // 按钮等）滚到顶部时被整齐裁在标题栏下方，不再透过
+            // 透明标题栏与标题文字重叠裁切。
+            .background {
+                Rectangle().fill(.thinMaterial)
+                Rectangle()
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.28))
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1)
+            }
+            .zIndex(1)
             UaenaTogetherView(embedded: true)
         }
         .frame(maxHeight: maxHeight)

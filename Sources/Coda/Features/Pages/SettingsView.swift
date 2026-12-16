@@ -388,10 +388,11 @@ private struct GeneralSettingsPage: View {
                     toggle("底栏二合一", detail: "静止时听歌栏与导航栏两栏；上下滑动时听歌栏滑进导航栏合成为一个状态栏，保持 5 秒后展开回两栏；听歌栏左右滑切歌", isOn: $settings.mergeBottomBar)
                     toggle("灵动岛长按悬浮播控与歌词", detail: "长按屏幕顶部灵动岛区域，展开悬浮窗支持切歌、进度条与实时歌词", isOn: $settings.dynamicIslandPullDownEnabled)
                 }
-                toggle("一起听", detail: "开启后界面出现悬浮入口，点击打开悬浮窗：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；长按悬浮胶囊可隐藏（不离房），关掉开关悬浮入口消失并离开房间", isOn: $settings.togetherEnabled)
+                toggle("一起听", detail: "开启后界面出现悬浮入口，点击打开悬浮窗：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；把悬浮胶囊往屏幕边缘一滑可隐藏（不离房），关掉开关悬浮入口消失并离开房间", isOn: $settings.togetherEnabled)
                 if settings.togetherEnabled && togetherFloatHidden {
                     Button("显示一起听悬浮按钮") {
                         togetherFloatHidden = false
+                        RunLog.info(.app, "一起听胶囊已恢复显示（设置页）")
                         ToastCenter.shared.show("一起听悬浮按钮已恢复显示")
                     }
                 }
