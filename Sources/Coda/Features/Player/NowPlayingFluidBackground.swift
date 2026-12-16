@@ -17,6 +17,7 @@ struct NowPlayingFluidBackground: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var visibility = MainWindowVisibility.shared
     @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
 
     private var allowsAnimation: Bool {
         #if os(iOS)
@@ -34,14 +35,21 @@ struct NowPlayingFluidBackground: View {
 
     var body: some View {
         ZStack {
-            // Solid opaque base guarantees no underlying home/list page bleeds through
-            // on any iPhone model or iOS version during lyrics/player transitions.
-            Color.black.ignoresSafeArea()
+            if backgroundStore.isGlobalActive {
+                // 播放页也要显示全局自定义背景：静态缓存图垫底，
+                // 封面流体高透叠加（不新增实时模糊/整页重建）。
+                UaenaBackgroundLayer()
+            } else {
+                // Solid opaque base guarantees no underlying home/list page bleeds through
+                // on any iPhone model or iOS version during lyrics/player transitions.
+                Color.black.ignoresSafeArea()
+            }
             FluidBackgroundSurface(artwork: artwork, artworkKey: artworkKey, colors: colors,
                 running: playing && !reduceMotion && allowsAnimation && visibility.isVisible && !settings.lowPowerMode,
                 dark: colorScheme == .dark, increasedContrast: contrast == .increased,
                 reduceMotion: reduceMotion)
                 .ignoresSafeArea()
+                .opacity(backgroundStore.isGlobalActive ? 0.45 : 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

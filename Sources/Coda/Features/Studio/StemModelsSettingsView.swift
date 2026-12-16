@@ -610,6 +610,7 @@ struct StemModelsManagementPage: View {
                 .disabled(manager.stemCacheBytes == 0)
             }
         }
+        .pageFormStyle()
         .navigationTitle("本地 AI 分轨模型")
         .onAppear { manager.refreshStates() }
         .fileImporter(

@@ -28,11 +28,11 @@ struct UaenaBackgroundParams: Equatable {
     var glassTransparency: Double
 
     static let `default` = UaenaBackgroundParams(
-        opacity: 0.85, blur: 0.35, dim: 0.18, glassTransparency: 0.98)
+        opacity: 0.85, blur: 0.36, dim: 0.18, glassTransparency: 0.98)
 
     /// 刚选完图时的推荐值：图基本原样、轻模糊、轻暗化。
     static func picked(glassTransparency: Double) -> UaenaBackgroundParams {
-        UaenaBackgroundParams(opacity: 0.90, blur: 0.38, dim: 0.24,
+        UaenaBackgroundParams(opacity: 0.90, blur: 0.39, dim: 0.24,
                               glassTransparency: glassTransparency)
     }
 
@@ -148,6 +148,11 @@ final class UaenaBackgroundStore: ObservableObject {
     }
 
     var hasGlobalImage: Bool { hasImage(for: Self.globalKey) }
+
+    /// 全局背景层是否在画（渐变或图）：所有页面判断「要不要让出不透明底」
+    /// 统一用它，与 UaenaBackgroundLayer 的绘制条件一致，避免有的页
+    /// 以为没开、垫白底盖住背景（音乐库/设置/播放页旧问题）。
+    var isGlobalActive: Bool { globalEnabled || hasGlobalImage }
 
     // MARK: - 参数
 

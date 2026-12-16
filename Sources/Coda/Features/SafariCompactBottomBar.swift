@@ -327,10 +327,151 @@ struct SafariCompactBottomBar: View {
     }
 }
 
+
+/// 底栏二合一（独立开关，默认开；与 Safari 极简胶囊互斥，Safari 开时
+/// 用 Safari）：静止/没滑动时两栏——上面听歌迷你栏、下面界面导航栏
+/// （推荐/探索/相声/音乐库）；上下滑动时听歌栏滑进导航栏合成为一个
+/// 状态栏（左当前页圆钮 + 听歌胶囊 + 右音乐库圆钮），停滚保持约 5 秒
+/// 后展开回两栏。听歌栏左右滑切歌。参考旧仓 coda-build-work 的
+/// chromeMerged 实现，时序按机主定版改为滑动合并、5 秒展开。
+struct MergeBottomBar: View {
+    @Binding var selectedTab: IOSTab
+    let onReselect: (IOSTab) -> Void
+    let transitionNamespace: Namespace.ID
+
+    @EnvironmentObject private var player: PlayerService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var merged = false
+    @State private var expandTask: Task<Void, Never>?
+    @StateObject private var scrollWatcher = BottomBarScrollWatcher()
+
+    private var mergeAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15)
+                     : .spring(response: 0.55, dampingFraction: 0.78)
+    }
+
+    var body: some View {
+        Group {
+            if merged {
+                mergedBar
+                    .transition(.asymmetric(
+                        insertion: .offset(y: 26)
+                            .combined(with: .scale(scale: 0.88, anchor: .bottom))
+                            .combined(with: .opacity),
+                        removal: .offset(y: 18)
+                            .combined(with: .scale(scale: 0.92, anchor: .bottom))
+                            .combined(with: .opacity)))
+            } else {
+                twoBars
+                    .transition(.asymmetric(
+                        insertion: .offset(y: 20)
+                            .combined(with: .scale(scale: 0.94, anchor: .bottom))
+                            .combined(with: .opacity),
+                        removal: .offset(y: 30)
+                            .combined(with: .scale(scale: 0.90, anchor: .bottom))
+                            .combined(with: .opacity)))
+            }
+        }
+        .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
+        .animation(mergeAnimation, value: merged)
+        .onAppear {
+            scrollWatcher.onScrollAny = { mergeNow() }
+            scrollWatcher.onScrollStop = { scheduleExpand() }
+            scrollWatcher.start()
+        }
+        .onDisappear { expandTask?.cancel(); scrollWatcher.stop() }
+    }
+
+    /// 静止两栏：上听歌迷你栏，下导航栏。
+    private var twoBars: some View {
+        VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
+            miniBar(presentation: .legacyOverlay)
+                .frame(height: Theme.Layout.FloatingChrome.miniPlayerHeight)
+            GlassTabBar(items: IOSTab.barItems, selection: $selectedTab, onReselect: onReselect)
+                .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)
+        }
+    }
+
+    /// 合并态一个状态栏：左当前页圆钮 + 听歌胶囊 + 右音乐库圆钮。
+    private var mergedBar: some View {
+        HStack(spacing: 6) {
+            circleButton(tab: selectedTab)
+            miniBar(presentation: .bottomAccessory)
+                .frame(maxWidth: .infinity)
+            circleButton(tab: .library)
+        }
+        .padding(5)
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+    }
+
+    private func miniBar(presentation: IOSMiniPlayerBar.Presentation) -> some View {
+        IOSMiniPlayerBar(presentation: presentation, transitionNamespace: transitionNamespace)
+            .simultaneousGesture(trackSwipeGesture)
+    }
+
+    /// 听歌栏左右滑切歌（左滑下一首、右滑上一首），不影响点按与上划进播放页。
+    private var trackSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 14)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 36, abs(dx) > abs(value.translation.height),
+                      player.hasCurrentTrack else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                if dx < 0 { player.next() } else { player.previous() }
+            }
+    }
+
+    private func circleButton(tab: IOSTab) -> some View {
+        let item = IOSTab.barItems.first { $0.tab == tab } ?? IOSTab.barItems[0]
+        return Button {
+            expandNow()
+            if tab != selectedTab {
+                selectedTab = tab
+            } else if tab == .library {
+                onReselect(tab)
+            }
+        } label: {
+            TabBarItemLabel(title: nil, icon: item.icon, isSelected: tab == selectedTab,
+                            metrics: .init(iconSize: 24, libraryIconSize: 27, titleSize: 10, spacing: 0))
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(item.title))
+    }
+
+    private func mergeNow() {
+        expandTask?.cancel()
+        expandTask = nil
+        if !merged { merged = true }
+    }
+
+    private func expandNow() {
+        expandTask?.cancel()
+        expandTask = nil
+        if merged { merged = false }
+    }
+
+    /// 停滚后保持合并约 5 秒再展开（监听器停滚判定已占约 0.6 秒，
+    /// 这里等 4.4 秒，合计约 5 秒）；期间再滑动会作废这次展开。
+    private func scheduleExpand() {
+        guard merged else { return }
+        expandTask?.cancel()
+        expandTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_400_000_000)
+            guard !Task.isCancelled else { return }
+            merged = false
+        }
+    }
+}
+
 /// 页面滚动监听：向下滚动收起底栏，停止滚动展开（随后静止计时合二为一）。
 @MainActor
 final class BottomBarScrollWatcher: ObservableObject {
     var onScrollDown: (() -> Void)?
+    /// 上下任一方向滚动（底栏二合一用）；Safari 胶囊仍用 onScrollDown。
+    var onScrollAny: (() -> Void)?
     var onScrollStop: (() -> Void)?
     private var timer: Timer?
     private var lastOffset: CGFloat?
@@ -351,10 +492,11 @@ final class BottomBarScrollWatcher: ObservableObject {
         defer { lastOffset = offset }
         guard let last = lastOffset else { return }
         let delta = offset - last
-        if delta > 6 {
+        if abs(delta) > 6 {
             lastMoveAt = Date()
-            if !wasScrolling { wasScrolling = true }
-            onScrollDown?()
+            wasScrolling = true
+            onScrollAny?()
+            if delta > 6 { onScrollDown?() }
         } else if abs(delta) > 2 {
             lastMoveAt = Date()
             wasScrolling = true

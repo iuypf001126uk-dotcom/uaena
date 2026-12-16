@@ -58,7 +58,7 @@ struct UaenaBackgroundLayer: View {
                 // 纯色面代替材质：视觉接近，零 backdrop 采样。
                 Rectangle()
                     .fill(colorScheme == .dark ? Color.black : Color.white)
-                    .opacity(0.10 + params.blur * 0.22)
+                    .opacity(0.11 + params.blur * 0.22)
                 (colorScheme == .dark ? Color.black : Color.white)
                     .opacity(0.07)
                 // 暗化滑杆：浅色压白、深色压黑。
@@ -148,7 +148,7 @@ struct UaenaGlassModifier<S: Shape>: ViewModifier {
                         }
                         // tint 面：给玻璃一点体感，不糊成实心卡。
                         shape.fill((dark ? Color.black : Color.white)
-                            .opacity((1 - t) * 0.20 + 0.02))
+                            .opacity((1 - t) * 0.20 + 0.03))
                         shape.fill(LinearGradient(
                             colors: [.white.opacity(dark ? 0.07 : 0.18),
                                      .white.opacity(0.01),
@@ -166,6 +166,25 @@ struct UaenaGlassModifier<S: Shape>: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
+        }
+    }
+}
+
+/// 页面不透明底的替代：全局自定义背景开启时画背景层（+可选氛围色
+/// 高透叠加），关闭时画原色。单独观察 store，参数变化只重绘本层，
+/// 不触发整页/整窗重建（防白屏黑屏老路）。
+struct UaenaAwarePageBackground: View {
+    var fallback: Color
+    var overlay: Color? = nil
+    @ObservedObject private var store = UaenaBackgroundStore.shared
+    var body: some View {
+        if store.isGlobalActive {
+            ZStack {
+                UaenaBackgroundLayer()
+                if let overlay { overlay.opacity(0.45) }
+            }
+        } else {
+            fallback
         }
     }
 }

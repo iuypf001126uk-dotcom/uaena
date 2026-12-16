@@ -223,6 +223,9 @@ struct DestinationsModifier: ViewModifier {
                     #endif
             }
             .id(destination)
+            // 每个推送页垫一层全局自定义背景（静态缓存图）：透明页
+            // 直接透出，封面/表单页在各自层里高透叠加，不再整页白底。
+            .background { UaenaBackgroundLayer() }
             .environment(\.pushedDestination, destination)
             .playerContentInset()
             .appNavigationBarBackground()

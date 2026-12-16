@@ -637,8 +637,8 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(safariCompactBottomBar, forKey: Keys.safariCompactBottomBar) }
     }
 
-    /// 底栏二合一（独立于 Safari 极简胶囊）：静止展开、下滑收起、
-    /// 静止 3-5 秒合二为一剩迷你胶囊，左右滑切歌。默认开。
+    /// 底栏二合一（独立于 Safari 极简胶囊）：静止两栏、滑动合并、停滚 5 秒展开；
+    /// 听歌栏左右滑切歌。默认开。
     @Published var mergeBottomBar: Bool {
         didSet { UserDefaults.standard.set(mergeBottomBar, forKey: Keys.mergeBottomBar) }
     }

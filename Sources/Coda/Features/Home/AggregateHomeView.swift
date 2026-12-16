@@ -53,7 +53,7 @@ struct AggregateHomeView: View {
         }
         .environment(\.denseTrackRows, true)
         .environment(\.isRecommendationSurface, true)
-        .background(backgroundStore.globalEnabled ? Color.clear : Theme.LikedMusic.background(colorScheme))
+        .background(backgroundStore.isGlobalActive ? Color.clear : Theme.LikedMusic.background(colorScheme))
         .appTabRootNavigationTitle(String(localized: "推荐"))
         .task(id: likedKey) {
             for home in model.homes { await home.loadSuggestions(force: false) }

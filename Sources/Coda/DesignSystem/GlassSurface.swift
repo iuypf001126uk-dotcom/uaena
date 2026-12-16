@@ -36,7 +36,7 @@ struct LegacyGlassBackground<S: Shape>: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        let face: Double = GlassSurfaceStyle.faceOpacity(dark: dark) * (1.0 - transparency) * 5.0
+        let face: Double = GlassSurfaceStyle.faceOpacity(dark: dark) * (1.0 - transparency) * 5.0 + 0.01
         let faceColor: Color = dark ? Color.black : Color.white
         surface
             .overlay {

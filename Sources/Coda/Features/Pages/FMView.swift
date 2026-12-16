@@ -6,6 +6,7 @@ struct FMView: View {
     @EnvironmentObject private var account: AccountStore
     @Environment(\.openLogin) private var openLogin
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
 
     var phoneLayout = PhonePageLayout()
     private var isPhone: Bool { phoneLayout.isEnabled }
@@ -31,18 +32,25 @@ struct FMView: View {
 
     private var backdrop: some View {
         ZStack {
-            Platform.windowBackgroundColor
+            if backgroundStore.isGlobalActive {
+                UaenaBackgroundLayer()
+            } else {
+                Platform.windowBackgroundColor
+            }
             if let cover = track?.album.picUrl?.resizedImageURL(384) {
                 CachedAsyncImage(url: cover)
                     .scaledToFill()
                     .blur(radius: 80)
-                    .opacity(colorScheme == .dark ? 0.45 : 0.3)
+                    .opacity(backgroundStore.isGlobalActive ? 0.22
+                             : (colorScheme == .dark ? 0.45 : 0.3))
                     .saturation(1.4)
             }
-            LinearGradient(
-                colors: [.clear, Platform.windowBackgroundColor.opacity(0.6)],
-                startPoint: .top, endPoint: .bottom
-            )
+            if !backgroundStore.isGlobalActive {
+                LinearGradient(
+                    colors: [.clear, Platform.windowBackgroundColor.opacity(0.6)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
         }
         .ignoresSafeArea()
         .animation(AppAnimation.smooth, value: track?.id)

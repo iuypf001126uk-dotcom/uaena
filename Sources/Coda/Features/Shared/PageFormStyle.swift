@@ -42,8 +42,14 @@ private struct PageFormStyleModifier: ViewModifier {
         content
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
+            .listRowBackground(Color.primary.opacity(0.06))
+            // 设置根页/各子页/插件/关于等表单页统一垫全局自定义背景：
+            // sheet 独立呈现时根层不在其下，原先整页系统白底盖住。
+            // 无自定义图时背景层透明，保持原外观。
+            .background { UaenaBackgroundLayer() }
         #else
         content.formStyle(PageGroupedFormStyle())
+            .background { UaenaBackgroundLayer() }
         #endif
     }
 }

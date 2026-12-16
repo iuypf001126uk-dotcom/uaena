@@ -129,7 +129,6 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsPageLink(page: .uaenaBackground, title: "自定义背景与高透明", systemImage: "photo.on.rectangle.angled")
                 SettingsPageLink(page: .uaenaSplash, title: "开屏设置", systemImage: "sparkles")
                 SettingsPageLink(page: .uaenaDailyNotify, title: "每日推荐通知", systemImage: "bell.badge")
                 SettingsPageLink(page: .runLog, title: "运行日志", systemImage: "list.bullet.rectangle")
@@ -292,6 +291,7 @@ private struct GeneralSettingsPage: View {
         SettingsPageForm {
             Section("外观与布局") {
                 themePicker
+                SettingsPageLink(page: .uaenaBackground, title: "自定义背景与高透明", systemImage: "photo.on.rectangle.angled")
                 Toggle(isOn: $settings.directLikeToTrackPlatform) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                         Text("点喜欢默认收藏到歌曲所属平台歌单")
@@ -377,11 +377,14 @@ private struct GeneralSettingsPage: View {
         .settingsPageTitle("外观与交互")
         #else
         SettingsPageForm {
-            Section { themePicker }
+            Section {
+                themePicker
+                SettingsPageLink(page: .uaenaBackground, title: "自定义背景与高透明", systemImage: "photo.on.rectangle.angled")
+            }
             Section("极简交互与推荐布局") {
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     toggle("Safari 风格极简胶囊底栏", detail: "竖屏底栏收成小胶囊：左推荐、右音乐库，中间上划进探索，左右滑切歌；双指长按任意处打开快捷面板", isOn: $settings.safariCompactBottomBar)
-                    toggle("底栏二合一", detail: "静止展开、下滑收起、静止 3-5 秒合二为一剩迷你胶囊；迷你胶囊左右滑切歌，点胶囊展开", isOn: $settings.mergeBottomBar)
+                    toggle("底栏二合一", detail: "静止时听歌栏与导航栏两栏；上下滑动时听歌栏滑进导航栏合成为一个状态栏，保持 5 秒后展开回两栏；听歌栏左右滑切歌", isOn: $settings.mergeBottomBar)
                     toggle("灵动岛长按悬浮播控与歌词", detail: "长按屏幕顶部灵动岛区域，展开悬浮窗支持切歌、进度条与实时歌词", isOn: $settings.dynamicIslandPullDownEnabled)
                 }
                 toggle("专属精选推荐小方块模式", detail: "将推荐大卡片收成紧凑小方块一目了然，长按卡片可拖动排序", isOn: $settings.compactFeaturedCards)

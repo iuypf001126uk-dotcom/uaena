@@ -117,6 +117,7 @@ struct DetailArtworkBackground: ViewModifier {
     var enabled = true
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
     @State private var assets: DetailArtworkAssets?
     @State private var backgroundID = 0
     @State private var foregroundScheme: ColorScheme?
@@ -136,9 +137,16 @@ struct DetailArtworkBackground: ViewModifier {
                 if usesArtworkBackground {
                     GeometryReader { geometry in
                         ZStack {
-                            // Keep the base opaque while complete background layers dissolve.
-                            DetailArtworkAssets.fallback(dark: systemScheme == .dark).background
+                            if backgroundStore.isGlobalActive {
+                                // 全局自定义背景垫底，封面氛围高透叠加，
+                                // 详情页不再整页盖住自定义背景。
+                                UaenaBackgroundLayer()
+                            } else {
+                                // Keep the base opaque while complete background layers dissolve.
+                                DetailArtworkAssets.fallback(dark: systemScheme == .dark).background
+                            }
                             artworkLayer(palette, size: geometry.size)
+                                .opacity(backgroundStore.isGlobalActive ? 0.45 : 1)
                                 .id(backgroundID)
                                 // Keep outgoing layers opaque until the incoming layer
                                 // covers them, avoiding a gray dip halfway through a dissolve.
@@ -151,6 +159,10 @@ struct DetailArtworkBackground: ViewModifier {
                         .clipped()
                     }
                     .ignoresSafeArea().accessibilityHidden(true)
+                } else if backgroundStore.isGlobalActive {
+                    // 音乐库等非封面页：原不透明底盖住全局背景，只剩
+                    // 顶部透出。改垫自定义背景层（静态缓存图，无实时模糊）。
+                    UaenaBackgroundLayer()
                 } else {
                     Theme.LikedMusic.background(systemScheme)
                 }

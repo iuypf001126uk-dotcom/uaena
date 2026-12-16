@@ -306,6 +306,7 @@ struct UaenaDailyNotifySettingsView: View {
                 Text("每天在时间段内不定时随机推送一次。固定 IU 只推 IU（常听 IU 优先，其次 IU 热门）；随机从常听和 IU 热门里一起抽。点通知直接播放。")
             }
         }
+        .pageFormStyle()
         .navigationTitle("每日推荐")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

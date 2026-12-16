@@ -823,7 +823,13 @@ public struct IOSMainWindow: View {
     }
 
     private var usesSafariCompactBar: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape && (settings.safariCompactBottomBar || settings.mergeBottomBar)
+        UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape && settings.safariCompactBottomBar
+    }
+
+    /// 底栏二合一（Safari 胶囊开时让位给 Safari，互不影响）。
+    private var usesMergeBottomBar: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape
+            && !settings.safariCompactBottomBar && settings.mergeBottomBar
     }
 
     /// The app's intended scheme, read on this ancestor so the search-active
@@ -1114,7 +1120,7 @@ public struct IOSMainWindow: View {
         }
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
-            isEnabled: !isPhoneLandscape && !usesSafariCompactBar
+            isEnabled: !isPhoneLandscape && !usesSafariCompactBar && !usesMergeBottomBar
         ))
     }
 
@@ -1129,8 +1135,8 @@ public struct IOSMainWindow: View {
                 // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
                 // being found as the Now Playing zoom source, so the player grew out of, and
                 // shrank back into, the middle of the screen.
-                .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : (usesSafariCompactBar ? 74 : 0))
-                .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape || usesSafariCompactBar))
+                .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : (usesSafariCompactBar ? 74 : (usesMergeBottomBar ? 138 : 0)))
+                .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape || usesSafariCompactBar || usesMergeBottomBar))
 
             if usesSafariCompactBar {
                 SafariCompactBottomBar(
@@ -1139,6 +1145,14 @@ public struct IOSMainWindow: View {
                     transitionNamespace: nowPlayingTransition
                 )
                 .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if usesMergeBottomBar {
+                MergeBottomBar(
+                    selectedTab: tabSelection,
+                    onReselect: popToRoot,
+                    transitionNamespace: nowPlayingTransition
+                )
+                .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -1212,6 +1226,13 @@ public struct IOSMainWindow: View {
                         transitionNamespace: nowPlayingTransition
                     )
                     .padding(.bottom, 8)
+                } else if usesMergeBottomBar {
+                    MergeBottomBar(
+                        selectedTab: tabSelection,
+                        onReselect: popToRoot,
+                        transitionNamespace: nowPlayingTransition
+                    )
+                    .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
                 } else {
                     GlassTabBar(items: IOSTab.barItems, selection: tabSelection, onReselect: popToRoot)
                         .frame(height: Theme.Layout.FloatingChrome.tabBarHeight)

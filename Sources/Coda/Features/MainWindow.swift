@@ -332,7 +332,9 @@ struct MainWindow: View {
         }
         #if os(iOS)
         .backgroundPreferenceValue(AppPageBackgroundKey.self) { color in
-            (color ?? Theme.LikedMusic.background(colorScheme))
+            UaenaAwarePageBackground(
+                fallback: color ?? Theme.LikedMusic.background(colorScheme),
+                overlay: color)
                 .ignoresSafeArea(.container)
         }
         #endif
@@ -465,7 +467,7 @@ struct MainWindow: View {
                     .zIndex(1)
             }
         }
-        .background(Theme.LikedMusic.background(colorScheme))
+        .background { UaenaAwarePageBackground(fallback: Theme.LikedMusic.background(colorScheme)) }
         #endif
     }
 
