@@ -73,6 +73,7 @@ public final class UaenaDailyNotify: NSObject, ObservableObject {
             .removeDuplicates { $0.id == $1.id && $0.name == $1.name }
             .sink { [weak self] track in self?.record(track) }
         if enabled { schedule() }
+        Task { @MainActor in await CustomSourceStore.shared.autoUpdateIfDue() }
     }
 
     // MARK: - 常听池
