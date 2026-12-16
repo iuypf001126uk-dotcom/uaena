@@ -513,6 +513,9 @@ struct UaenaTogetherFloatingHost: View {
     @AppStorage("uaena.together.floatHidden") private var floatHidden = false
     /// 滑出动画进行中，防重复触发/误点。
     @State private var hiding = false
+    /// 弹窗标题区横滑收起的跟手位移与收起动画锁。
+    @State private var panelDragX: CGFloat = 0
+    @State private var panelDismissing = false
 
     private var visible: Bool { settings.togetherEnabled && manager.remoteEnabled }
 
@@ -525,7 +528,8 @@ struct UaenaTogetherFloatingHost: View {
                             .ignoresSafeArea()
                             .onTapGesture { expanded = false }
                             .transition(.opacity)
-                        panel(maxHeight: proxy.size.height * 0.78)
+                        panel(screen: proxy.size)
+                            .offset(x: panelDragX)
                             .frame(maxWidth: min(proxy.size.width - 24, 560))
                             .padding(.horizontal, 12)
                             .padding(.bottom, 96)
@@ -711,7 +715,7 @@ struct UaenaTogetherFloatingHost: View {
         .accessibilityLabel("一起听悬浮入口，往边缘滑动可隐藏")
     }
 
-    private func panel(maxHeight: CGFloat) -> some View {
+    private func panel(screen: CGSize) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "person.2.wave.2.fill")
@@ -753,10 +757,55 @@ struct UaenaTogetherFloatingHost: View {
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1)
             }
+            .contentShape(Rectangle())
+            // 弹窗往边缘一滑收起（主方式，不要长按）：只挂在标题区，
+            // 窗内滚动队列/点歌/拖进度/播控都不受影响。横向须明显
+            // 占主导（|tx|>|ty|*1.5），竖向滑动绝不触发；松手位移
+            // >=70pt 或快速甩（预测终点再多滑 >=60pt 且位移 >=24pt）
+            // 即滑出收回胶囊，不离房不断同步。收起箭头保留作备用。
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        guard !panelDismissing else { return }
+                        let tx = value.translation.width
+                        let ty = value.translation.height
+                        if abs(tx) > abs(ty) * 1.5 { panelDragX = tx }
+                    }
+                    .onEnded { value in
+                        guard !panelDismissing else { return }
+                        let tx = value.translation.width
+                        let ty = value.translation.height
+                        let flickExtra = value.predictedEndTranslation.width - tx
+                        let horizontal = abs(tx) > abs(ty) * 1.5
+                        let shouldDismiss = horizontal
+                            && (abs(tx) >= 70 || (abs(tx) >= 24 && abs(flickExtra) >= 60
+                                                  && (flickExtra > 0) == (tx > 0)))
+                        if shouldDismiss {
+                            panelDismissing = true
+                            let side: CGFloat = tx > 0 ? 1 : -1
+                            RunLog.info(.app, "一起听弹窗滑动收起（\(side > 0 ? "右" : "左")边缘，连接保持）")
+                            withAnimation(.easeIn(duration: 0.24)) {
+                                panelDragX = side * (screen.width + 40)
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                                expanded = false
+                                panelDragX = 0
+                                panelDismissing = false
+                            }
+                        } else {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                panelDragX = 0
+                            }
+                        }
+                    }
+            )
             .zIndex(1)
             UaenaTogetherView(embedded: true)
         }
-        .frame(maxHeight: maxHeight)
+        // 固定高度：滚动时弹窗尺寸/顶边不再随内容浮动，消除滚动
+        // 重影重叠；compositingGroup 让毛玻璃与内容一次合成。
+        .frame(height: screen.height * 0.78)
+        .compositingGroup()
         .background {
             // 149：透明毛玻璃——thinMaterial 真模糊（比底栏玻璃模糊
             // 更强）+ 面色 0.20（底栏 0.10 再加约 10%），不再白实底；
