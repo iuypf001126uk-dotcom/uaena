@@ -1,13 +1,18 @@
 import SwiftUI
 
-/// The served-quality badge under the scrubber. Tapping it opens 音源优选,
-/// where the quality preference, the platform's tiers and every custom
-/// source's answers live together. While AutoMix hands over to the next
-/// song, the badge gives way to MeloX's 混音中 status pill.
+/// The served-quality badge under the scrubber. Tapping it pops the
+/// high-transparency quality bubble card (tiers with size/spec + check,
+/// plus a 切换音源 entry into the full 音源优选 page). While AutoMix hands
+/// over to the next song, the badge gives way to MeloX's 混音中 status pill.
 struct NowPlayingQualityControl: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var autoMix = PlayerService.shared.autoMixStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsQualityBubble = false
+
+    /// Scrubber-row finger fallback asks for the bubble through here, since
+    /// it cannot reach this view's state.
+    static let bubbleRequestNotification = Notification.Name("uaena.qualityBubbleRequest")
 
     private var currentQuality: AudioQuality? {
         player.servedQuality.flatMap(AudioQuality.init(rawValue:))
@@ -55,6 +60,9 @@ struct NowPlayingQualityControl: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: autoMix.isActive)
+        .onReceive(NotificationCenter.default.publisher(for: Self.bubbleRequestNotification)) { _ in
+            if player.currentTrack != nil, !autoMix.isActive { showsQualityBubble = true }
+        }
     }
 
     /// The scrubber row's coordinate space, in which `visibleFrame` is reported.
@@ -66,20 +74,26 @@ struct NowPlayingQualityControl: View {
     /// fallback can match the visible badge exactly.
     var visibleFrame: Binding<CGRect>? = nil
 
-    /// Opens 音源优选 for the current track; shared with the scrubber row's
-    /// finger fallback (see `NowPlayingScrubber`).
+    /// Badge tap (and the scrubber row's finger fallback): pop the quality
+    /// bubble card, not the full 音源优选 page.
     @MainActor static func open(player: PlayerService) {
         // The 混音中 status is not a control: the scrubber row's finger
         // fallback, which still holds the badge's last frame, must not open
-        // 音源优选 through it mid-hand-over.
-        guard let track = player.currentTrack, !player.isSwitchingAudioQuality,
+        // the bubble through it mid-hand-over.
+        guard player.currentTrack != nil, !player.isSwitchingAudioQuality,
               !player.autoMixStatus.isActive else { return }
+        NotificationCenter.default.post(name: bubbleRequestNotification, object: nil)
+    }
+
+    /// 切换音源 entry inside the bubble: the full 音源优选 page, unchanged.
+    @MainActor static func openSourcePicker(player: PlayerService) {
+        guard let track = player.currentTrack, !player.isSwitchingAudioQuality else { return }
         MeteredDownloadCenter.shared.playbackSourceRequest = DownloadSourceRequest(track: track)
     }
 
     private var qualityButton: some View {
         Button {
-            Self.open(player: player)
+            showsQualityBubble = true
         } label: {
             HStack(spacing: 4) {
                 if player.isSwitchingAudioQuality {
@@ -112,8 +126,106 @@ struct NowPlayingQualityControl: View {
         .disabled(player.currentTrack == nil || player.isSwitchingAudioQuality)
         .accessibilityLabel("当前音质")
         .accessibilityValue(title)
-        .accessibilityHint("打开音源优选，选择音质或音源")
+        .accessibilityHint("弹出音质气泡卡，选择音质或切换音源")
+        .popover(isPresented: $showsQualityBubble, arrowEdge: .bottom) {
+            QualityBubbleCard {
+                showsQualityBubble = false
+                // Let the popover finish dismissing before the sheet rises.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    Self.openSourcePicker(player: player)
+                }
+            }
+            .modifier(QualityBubblePresentation())
+        }
         .accessibilityIdentifier("nowPlayingAudioQuality")
+    }
+}
+
+
+/// 高透毛玻璃音质气泡卡：各档音质（标准/较高/极高/无损/Hi-Res/母带/
+/// 最高）带规格大小与当前勾选，点选即切换当前歌曲；底部「切换音源」
+/// 进音源优选整页（功能保留）。
+private struct QualityBubbleCard: View {
+    let onSwitchSource: () -> Void
+    @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.dismiss) private var dismiss
+
+    private var activeLevel: PlaybackQualityLevel {
+        settings.usesCellularQuality ? settings.cellularPlaybackQuality
+                                     : settings.wifiPlaybackQuality
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("音质")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+            ForEach(PlaybackQualityLevel.allCases) { level in
+                Button {
+                    dismiss()
+                    Task { await player.switchAudioQuality(to: level.quality,
+                                                            alwaysHighest: level == .highest) }
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(level.title).font(.body)
+                            Text(level.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        if level == activeLevel {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(player.isSwitchingAudioQuality)
+            }
+            Divider().padding(.horizontal, 12).padding(.vertical, 4)
+            Button(action: onSwitchSource) {
+                HStack(spacing: 8) {
+                    Label("切换音源", systemImage: "slider.horizontal.3")
+                    Spacer(minLength: 12)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 6)
+        }
+        .frame(width: 268)
+        .uaenaGlass(cornerRadius: 20)
+    }
+}
+
+/// 气泡卡在 iPhone 上也保持 popover 形态（16.4+），高透毛玻璃底；
+/// 低版本回退系统 popover/sheet 形态，内容不变。
+private struct QualityBubblePresentation: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 16.4, *) {
+            content
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(.ultraThinMaterial.opacity(0.55))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
