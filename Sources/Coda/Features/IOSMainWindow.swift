@@ -1342,7 +1342,7 @@ public struct IOSMainWindow: View {
         })
     }
 
-    private static func order(of tab: IOSTab) -> Int {
+    @MainActor private static func order(of tab: IOSTab) -> Int {
         IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
     }
 

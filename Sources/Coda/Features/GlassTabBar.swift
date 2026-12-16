@@ -8,7 +8,7 @@ enum IOSTab: Hashable {
 extension IOSTab {
     /// Bottom navigation order shared by iPhone and compact windows.
     /// 一起听插件开关（本地默认开）与远程开关都开时才出现入口，关掉即消失。
-    static var barItems: [GlassTabBar.Item] {
+    @MainActor static var barItems: [GlassTabBar.Item] {
         var items: [GlassTabBar.Item] = [
             .init(tab: .home, title: "推荐", icon: "house"),
             .init(tab: .search, title: "探索", icon: "safari"),
