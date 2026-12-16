@@ -334,16 +334,49 @@ struct SafariCompactBottomBar: View {
 /// 状态栏（左当前页圆钮 + 听歌胶囊 + 右音乐库圆钮），停滚保持约 5 秒
 /// 后展开回两栏。听歌栏左右滑切歌。参考旧仓 coda-build-work 的
 /// chromeMerged 实现，时序按机主定版改为滑动合并、5 秒展开。
+/// 底栏二合一状态机。触发不用轮询找 ScrollView：144 的轮询在全窗口
+/// 视图树里挑「面积最大」的滚动视图，四个标签页同时存活时挑中的常是
+/// 隐藏页，当前页滑动测不到、永不合并（真机「滑动没有合并」根因）。
+/// 改回旧版做好的路径：页面容器 simultaneousGesture 直接喂到这里。
+@MainActor
+final class MergeBottomBarController: ObservableObject {
+    @Published private(set) var merged = false
+    private var expandTask: Task<Void, Never>?
+
+    /// 上下滑动即合并，并作废待展开，滑动中不横跳。
+    func mergeNow() {
+        expandTask?.cancel()
+        expandTask = nil
+        if !merged { merged = true }
+    }
+
+    func expandNow() {
+        expandTask?.cancel()
+        expandTask = nil
+        if merged { merged = false }
+    }
+
+    /// 松手/停滚后保持合并约 5 秒再展开；期间再滑动会作废这次展开。
+    func scheduleExpand() {
+        guard merged else { return }
+        expandTask?.cancel()
+        expandTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            merged = false
+        }
+    }
+}
+
 struct MergeBottomBar: View {
     @Binding var selectedTab: IOSTab
     let onReselect: (IOSTab) -> Void
     let transitionNamespace: Namespace.ID
+    @ObservedObject var controller: MergeBottomBarController
 
     @EnvironmentObject private var player: PlayerService
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var merged = false
-    @State private var expandTask: Task<Void, Never>?
-    @StateObject private var scrollWatcher = BottomBarScrollWatcher()
+    private var merged: Bool { controller.merged }
 
     private var mergeAnimation: Animation {
         reduceMotion ? .easeOut(duration: 0.15)
@@ -374,12 +407,6 @@ struct MergeBottomBar: View {
         }
         .padding(.horizontal, Theme.Layout.FloatingChrome.horizontalMargin)
         .animation(mergeAnimation, value: merged)
-        .onAppear {
-            scrollWatcher.onScrollAny = { mergeNow() }
-            scrollWatcher.onScrollStop = { scheduleExpand() }
-            scrollWatcher.start()
-        }
-        .onDisappear { expandTask?.cancel(); scrollWatcher.stop() }
     }
 
     /// 静止两栏：上听歌迷你栏，下导航栏。
@@ -406,6 +433,7 @@ struct MergeBottomBar: View {
 
     private func miniBar(presentation: IOSMiniPlayerBar.Presentation) -> some View {
         IOSMiniPlayerBar(presentation: presentation, transitionNamespace: transitionNamespace)
+            .nowPlayingTransitionSource(in: transitionNamespace)
             .simultaneousGesture(trackSwipeGesture)
     }
 
@@ -424,7 +452,7 @@ struct MergeBottomBar: View {
     private func circleButton(tab: IOSTab) -> some View {
         let item = IOSTab.barItems.first { $0.tab == tab } ?? IOSTab.barItems[0]
         return Button {
-            expandNow()
+            controller.expandNow()
             if tab != selectedTab {
                 selectedTab = tab
             } else if tab == .library {
@@ -441,29 +469,6 @@ struct MergeBottomBar: View {
         .accessibilityLabel(Text(item.title))
     }
 
-    private func mergeNow() {
-        expandTask?.cancel()
-        expandTask = nil
-        if !merged { merged = true }
-    }
-
-    private func expandNow() {
-        expandTask?.cancel()
-        expandTask = nil
-        if merged { merged = false }
-    }
-
-    /// 停滚后保持合并约 5 秒再展开（监听器停滚判定已占约 0.6 秒，
-    /// 这里等 4.4 秒，合计约 5 秒）；期间再滑动会作废这次展开。
-    private func scheduleExpand() {
-        guard merged else { return }
-        expandTask?.cancel()
-        expandTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 4_400_000_000)
-            guard !Task.isCancelled else { return }
-            merged = false
-        }
-    }
 }
 
 /// 页面滚动监听：向下滚动收起底栏，停止滚动展开（随后静止计时合二为一）。

@@ -809,6 +809,7 @@ public struct IOSMainWindow: View {
     @StateObject private var toasts = ToastCenter.shared
     @StateObject private var updater = IOSUpdater.shared
     @StateObject private var artworkStore = NowPlayingArtworkStore()
+    @StateObject private var mergeBottomBarController = MergeBottomBarController()
     @ObservedObject private var islandHUD = DynamicIslandHUDController.shared
     @State private var pendingPlayerDestination: (() -> Void)?
     @State private var destinationRouter = DestinationRouter()
@@ -830,6 +831,22 @@ public struct IOSMainWindow: View {
     private var usesMergeBottomBar: Bool {
         UIDevice.current.userInterfaceIdiom == .phone && !isPhoneLandscape
             && !settings.safariCompactBottomBar && settings.mergeBottomBar
+    }
+
+    /// 底栏二合一滑动触发：挂在页面容器上（旧版 chromeMergeGesture 同路），
+    /// 不依赖各页面 ScrollView/List 是否接线，上下滑即合并、松手约 5 秒展开。
+    private var mergeBottomBarGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard usesMergeBottomBar else { return }
+                let dy = value.translation.height
+                guard abs(dy) > 18, abs(dy) > abs(value.translation.width) else { return }
+                mergeBottomBarController.mergeNow()
+            }
+            .onEnded { _ in
+                guard usesMergeBottomBar else { return }
+                mergeBottomBarController.scheduleExpand()
+            }
     }
 
     /// The app's intended scheme, read on this ancestor so the search-active
@@ -1129,6 +1146,7 @@ public struct IOSMainWindow: View {
     private var iOS26TabInterface: some View {
         ZStack(alignment: .bottom) {
             iOS26TabView
+                .simultaneousGesture(mergeBottomBarGesture)
                 .tabBarMinimizeBehavior(.never)
                 // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
                 // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
@@ -1150,7 +1168,8 @@ public struct IOSMainWindow: View {
                 MergeBottomBar(
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
-                    transitionNamespace: nowPlayingTransition
+                    transitionNamespace: nowPlayingTransition,
+                    controller: mergeBottomBarController
                 )
                 .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1217,6 +1236,7 @@ public struct IOSMainWindow: View {
             }
             // Changes made under Cover Flow's own row push follow at once.
             .onChange(of: selectedTab) { pagerTab = $0 }
+            .simultaneousGesture(mergeBottomBarGesture)
 
             if !isPhoneLandscape {
                 if usesSafariCompactBar {
@@ -1230,7 +1250,8 @@ public struct IOSMainWindow: View {
                     MergeBottomBar(
                         selectedTab: tabSelection,
                         onReselect: popToRoot,
-                        transitionNamespace: nowPlayingTransition
+                        transitionNamespace: nowPlayingTransition,
+                        controller: mergeBottomBarController
                     )
                     .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
                 } else {
