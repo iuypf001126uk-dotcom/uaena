@@ -195,7 +195,7 @@ private struct QualityBubbleCard: View {
                         Spacer(minLength: 12)
                         Text(sizeText(level))
                             .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.white.opacity(0.68))
                         if level == activeLevel {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 15, weight: .semibold))
@@ -232,8 +232,15 @@ private struct QualityBubbleCard: View {
         }
         .padding(.vertical, 8)
         .frame(width: 292)
-        .background(.ultraThinMaterial.opacity(0.72),
-                    in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        // 149：去掉灰色实底——高透毛玻璃（ultraThinMaterial 真模糊，
+        // 材质不透明度 0.72→0.45）叠一层深色面，背景歌词隐约透出、
+        // 不再灰蒙蒙，白字在深浅背景上都可读。
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(.ultraThinMaterial).opacity(0.45)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.16))
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
