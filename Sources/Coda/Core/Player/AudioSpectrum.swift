@@ -507,7 +507,10 @@ private final class SpectrumStore: @unchecked Sendable {
             frame += count
             if ringFill == n {
                 if AudioSpectrum.isSamplingEnabled {
-                    let hopMultiplier = sampleRate > 60_000 ? max(1, Int((sampleRate / 48_000).rounded())) : 1
+                    // 运用得当：FFT 降到约 29 次/秒（视觉 30fps 足够，
+                    // 频谱条/背景光效不砍），无效功耗降约 2/3。
+                    let baseHop = sampleRate > 60_000 ? max(1, Int((sampleRate / 48_000).rounded())) : 1
+                    let hopMultiplier = baseHop * 3
                     hopCounter += 1
                     if hopCounter >= hopMultiplier {
                         analyze(blockFrames: (n / 2) * hopCounter)
