@@ -12,5 +12,12 @@
   },
   "xiangsheng": {
     "enabled": true
+  },
+  "announcement": {
+    "id": "",
+    "title": "",
+    "body": "",
+    "url": "",
+    "button": "查看"
   }
 }

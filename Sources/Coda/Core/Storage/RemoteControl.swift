@@ -12,6 +12,7 @@ public final class RemoteControl {
         var logUpload: LogUpload?
         var together: Together?
         var xiangsheng: Xiangsheng?
+        var announcement: UaenaAnnouncement?
         var commands: [Command] = []
         struct Together: Decodable { var enabled: Bool?; var baseUrl: String? }
         struct Xiangsheng: Decodable { var enabled: Bool? }
@@ -21,12 +22,13 @@ public final class RemoteControl {
             var action: String
             var expiresAt: String?
         }
-        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, commands }
+        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, announcement, commands }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             logUpload = try c.decodeIfPresent(LogUpload.self, forKey: .logUpload)
             together = try c.decodeIfPresent(Together.self, forKey: .together)
             xiangsheng = try c.decodeIfPresent(Xiangsheng.self, forKey: .xiangsheng)
+            announcement = try c.decodeIfPresent(UaenaAnnouncement.self, forKey: .announcement)
             commands = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
         }
     }
@@ -64,6 +66,7 @@ public final class RemoteControl {
         if let enabled = decoded.xiangsheng?.enabled {
             SettingsManager.shared.xiangshengRemoteEnabled = enabled
         }
+        UaenaAnnouncementManager.shared.apply(decoded.announcement)
         await runCommands(decoded.commands)
     }
 
