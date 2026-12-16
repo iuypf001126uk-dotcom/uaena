@@ -10,8 +10,8 @@ import UserNotifications
 /// 点通知进 App 并播放对应歌曲（池内歌直接播，标题池歌搜索后播首个结果）。
 /// 权限只在用户在设置里打开开关时请求，不打扰首启。
 @MainActor
-final class UaenaDailyNotify: NSObject, ObservableObject {
-    static let shared = UaenaDailyNotify()
+public final class UaenaDailyNotify: NSObject, ObservableObject {
+    public static let shared = UaenaDailyNotify()
 
     enum Mode: String { case off, fixedIU, random }
     /// 三选项：固定 IU / 随机 / 关闭。默认关闭，用户自己在设置里开。
@@ -63,7 +63,7 @@ final class UaenaDailyNotify: NSObject, ObservableObject {
     }
 
     /// App 启动时调用：记录常听、装通知点击处理、已开启则刷新排期。不请求权限。
-    func start() {
+    public func start() {
         #if os(iOS)
         UNUserNotificationCenter.current().delegate = self
         #endif
