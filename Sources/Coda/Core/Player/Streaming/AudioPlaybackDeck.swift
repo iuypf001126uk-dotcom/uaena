@@ -225,8 +225,17 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, let self, self.player === targetPlayer, self.isSeeking else { return }
                 let elapsed = startedAt.duration(to: .now)
+                // 152：底层仍在 seek 时绝不报完成。旧条件
+                // `!isSeeking || elapsed >= 2.5s` 在 2.5 秒后无条件
+                // 完成：AutoMix 预载 deck 静音 seek 到 incoming 起点
+                // （如 12s）未落稳就被 completePendingSeek 暂停并报
+                // ready，transition 开始时内容位置与名义位置可差
+                // 数秒，歌词按名义位置走、与实际唱到的对不上
+                // （2026-12-17 04:50 录屏：名义 42s 高亮「一起来
+                // 培养」，实际已唱到 51s 的「我们 Wala」）。
+                // 硬上限仍由下方 6 秒分支兜底，防 seek 永不落稳。
                 if self.initialSeek == nil, targetPlayer.state == .playing,
-                   (!targetPlayer.isSeeking || elapsed >= .seconds(2.5)) {
+                   !targetPlayer.isSeeking {
                     self.completePendingSeek(on: targetPlayer)
                     return
                 }

@@ -536,7 +536,11 @@ struct UaenaTogetherFloatingHost: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else if floatHidden {
-                        edgeHandle
+                        // 152：把手出现在胶囊隐藏的同一侧、同一高度
+                        // 原地等候，不再固定跑到右下角（151 真机反馈
+                        // 「往边缘滑动直接跑到下面去了」：胶囊在左上
+                        // 滑出隐藏，把手却出现在右下）。
+                        edgeHandle(screen: proxy.size)
                             .padding(.trailing, 0)
                             .padding(.bottom, 168)
                             .transition(.opacity)
@@ -553,6 +557,11 @@ struct UaenaTogetherFloatingHost: View {
                 .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
                 .onChange(of: visible) { isVisible in
                     if !isVisible { expanded = false }
+                }
+                .onChange(of: expanded) { isExpanded in
+                    // 152：横滑收起后 panelDragX 延迟复位（见弹窗
+                    // 手势），重新打开时先归零，避免弹窗停在屏外。
+                    if isExpanded { panelDragX = 0 }
                 }
                 .onAppear {
                     if !restoredPosition {
@@ -573,14 +582,20 @@ struct UaenaTogetherFloatingHost: View {
         }
     }
 
-    /// 隐藏后的极小边缘把手：半透明贴右边缘，点一下恢复胶囊。
-    private var edgeHandle: some View {
-        Button {
+    /// 隐藏后的极小边缘把手：半透明贴边，点一下恢复胶囊。
+    /// 152：位置与胶囊隐藏时一致——隐藏侧由 savedDX 决定（0=右边缘，
+    /// 负值=左边缘），高度用 savedDY（与胶囊同一钳制范围），箭头
+    /// 朝屏内。151 把手固定右下角，胶囊在别处滑出隐藏后把手
+    /// 「跑到下面去了」，与原地隐藏的预期不符。
+    private func edgeHandle(screen: CGSize) -> some View {
+        let onLeft = savedDX < -1
+        let handleY = min(max(CGFloat(savedDY), -(screen.height - 360)), 110)
+        return Button {
             floatHidden = false
-            RunLog.info(.app, "一起听胶囊已恢复显示（边缘把手）")
+            RunLog.info(.app, "一起听胶囊已恢复显示（边缘把手，\(onLeft ? "左" : "右")侧 y=\(Int(handleY))）")
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: "chevron.left")
+                Image(systemName: onLeft ? "chevron.right" : "chevron.left")
                     .font(.system(size: 10, weight: .bold))
                 if manager.inRoom {
                     Circle().fill(statusDotColor).frame(width: 6, height: 6)
@@ -602,6 +617,9 @@ struct UaenaTogetherFloatingHost: View {
         .buttonStyle(.plain)
         .opacity(0.75)
         .accessibilityLabel("显示一起听悬浮按钮")
+        // 与胶囊同一坐标系：底边距 168 为原点，左边缘时横移到
+        // 屏幕左侧（把手宽 16），纵向与隐藏时胶囊同高。
+        .offset(x: onLeft ? -(screen.width - 16) : 0, y: handleY)
     }
 
     private func floatingButton(screen: CGSize) -> some View {
@@ -694,7 +712,7 @@ struct UaenaTogetherFloatingHost: View {
                         }
                         savedDX = Double(snapX)
                         savedDY = Double(newY)
-                        RunLog.info(.app, "一起听胶囊滑动隐藏（\(hideSide > 0 ? "右" : "左")边缘，连接保持，边缘把手可恢复）")
+                        RunLog.info(.app, "一起听胶囊滑动隐藏（\(hideSide > 0 ? "右" : "左")边缘 y=\(Int(newY))，原地横向滑出，把手同侧同高，连接保持）")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                             floatHidden = true
                             settledOffset = CGSize(width: snapX, height: newY)
@@ -789,8 +807,16 @@ struct UaenaTogetherFloatingHost: View {
                             }
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
                                 expanded = false
-                                panelDragX = 0
                                 panelDismissing = false
+                                // 152：panelDragX 不能与 expanded 同帧
+                                // 归零——弹窗移除过渡是 .move(.bottom)，
+                                // 同帧归零会让已滑出边缘的弹窗先跳回
+                                // 屏幕中间再往下掉（「跑到下面去了」）。
+                                // 延迟到移除动画结束后再复位；重新
+                                // 打开时 onChange(expanded) 会先归零。
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                    if !expanded { panelDragX = 0 }
+                                }
                             }
                         } else {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {

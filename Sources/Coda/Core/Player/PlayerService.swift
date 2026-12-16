@@ -2636,6 +2636,13 @@ final class PlayerService: ObservableObject {
 
     private func displayLyrics(_ response: LyricResponse) {
         lyrics = LyricsParser.parse(response, track: currentTrack)
+        // 152 脱敏日志：歌词对应歌曲标识与显示时名义位置，下次
+        // 「歌词与音乐对不上」可直接核对串歌/偏移，不记歌词内容。
+        if let track = currentTrack {
+            PlaybackDiagnostics.note("lyrics display track=\(track.id) "
+                + "lines=\(lyrics?.lines.count ?? 0) at=\(Int(livePlaybackTime)) "
+                + "duration=\(Int(duration))")
+        }
     }
 
     func selectLyricsSource(_ source: LyricsSource) async {
@@ -2832,7 +2839,7 @@ final class PlayerService: ObservableObject {
         autoMix.onPlaybackHandoff = { [weak self] context in self?.adoptAutoMixTrack(context) }
         autoMix.onTransitionCompleted = { [weak self] context in
             guard let self else { return }
-            PlaybackDiagnostics.note("automix done \(context.incoming.id)")
+            PlaybackDiagnostics.note("automix done \(context.incoming.id) at=\(Int(self.livePlaybackTime))")
             self.autoMixStatus.end()
             self.releaseOutgoingResources()
         }

@@ -512,6 +512,21 @@ final class AutoMixDeckTransitionController {
             : [0, 1]
         activeTransition = nil
         applyOutputVolumes()
+        // 152：smart 计划让 incoming 从中段（如 12s）静音 seek 起播，
+        // 初始 seek 落点若与名义位置有差，之后整首歌内容都超前/
+        // 落后名义位置，歌词按名义位置高亮必然对不上（2026-12-17
+        // 04:49 smart out=64 in=12 len=18.6，04:50 录屏内容超前
+        // 约 9 秒）。transition 结束后对当前名义位置再 seek 一次
+        // 校正：走与用户拖动相同的已验证 seek 路径，落点正确时
+        // 内容回到名义位置、歌词恢复同步；落点本就正确时只是
+        // 同位置重定位。fallback 计划 incoming 从 0 起播不 seek，
+        // 不受影响。
+        if wantsPlayback, transition.plan.incomingStartTime > 0.5,
+           let nominal = activeDeck.currentPlaybackTime, nominal.isFinite {
+            PlaybackDiagnostics.note("automix resync seek \(transition.identifier) "
+                + "in=\(Int(transition.plan.incomingStartTime)) nominal=\(Int(nominal))")
+            activeDeck.seek(to: nominal)
+        }
         onActiveDeckChanged?()
         onTransitionProgress?(1)
         onTransitionCompleted?(
