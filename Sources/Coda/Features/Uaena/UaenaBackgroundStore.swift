@@ -1,6 +1,7 @@
 import Combine
 import CoreImage
 import Foundation
+import ImageIO
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -275,6 +276,56 @@ final class UaenaBackgroundStore: ObservableObject {
             glassTransparency: resolvedParams(for: key).glassTransparency)
         setParams(picked, for: key)
         return picked
+    }
+
+    /// 选图先降采样（最长边 2048、方向烘焙进像素）再进裁剪页，
+    /// 大图不整张解码进内存，防内存暴涨/发热。
+    static func downsampledImage(data: Data, maxPixel: Int = 2048) -> PlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return PlatformImage(data: data) }
+        #if os(iOS)
+        return UIImage(cgImage: cg)
+        #else
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        #endif
+    }
+
+    /// 已有背景图（本页图 ?? 全局图），供「裁剪/调整」重新打开裁剪页。
+    func currentImageForCrop(for key: String) -> PlatformImage? {
+        if hasImage(for: key) { return loadImage(for: key) }
+        if hasGlobalImage { return loadImage(for: Self.globalKey) }
+        return nil
+    }
+
+    /// 保存裁剪结果（最长边 1600 JPEG，与选图一致）。失败返回 nil
+    /// 且不触碰原图；applyPickedParams 为真（新选图）时写入推荐参数，
+    /// 重新裁剪时保留现有四项参数不变。
+    @discardableResult
+    func saveCroppedImage(_ image: PlatformImage, for key: String,
+                          applyPickedParams: Bool) -> UaenaBackgroundParams? {
+        guard let jpeg = Self.jpegData(from: image) else { return nil }
+        do {
+            try jpeg.write(to: Self.fileURL(for: key), options: .atomic)
+        } catch {
+            return nil
+        }
+        imageCache.removeValue(forKey: key)
+        blurredCache = blurredCache.filter { !$0.key.hasPrefix("\(key)|") }
+        if key == Self.globalKey { setGlobalEnabled(true) }
+        if applyPickedParams {
+            let picked = UaenaBackgroundParams.picked(
+                glassTransparency: resolvedParams(for: key).glassTransparency)
+            setParams(picked, for: key)
+            return picked
+        }
+        notify(key)
+        return resolvedParams(for: key)
     }
 
     func removeImage(for key: String) {
