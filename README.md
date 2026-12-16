@@ -1,245 +1,180 @@
-<p align="center">
-  <img src="docs/assets/icon.png" width="128" alt="Coda 图标">
-</p>
+# Uaena Music
 
-<h1 align="center">Coda 7obu 增强版 · Coda 7obu Enhanced</h1>
+面向 iPhone 与 iPad 的原生 SwiftUI 音乐客户端。当前版本 **0.5.16**（构建号见
+`Sources/iOS&iPadOS/Config/Shared.xcconfig` 的 `CURRENT_PROJECT_VERSION`）。
 
-<h3 align="center">好的音乐，没有“围墙” · 全场景专业听歌、动态歌词、K 歌与高潮速听增强版（91vrvd Fork）</h3>
+- 手机版包名：`app.uaena.music`（设备族 iPhone + iPad）
+- iPad 版包名：`app.uaena.music.ipad`（设备族仅 iPad，与手机版分开签名、同版本号同步发布）
+- 最低系统：iOS / iPadOS 16.0
+- 许可：GNU AGPL-3.0（见 [LICENSE](LICENSE) 与 [COPYING](COPYING)）
 
-<p align="center">
-  <b>中文</b> · <a href="README_EN.md">English</a> · <a href="CHANGELOG.md">更新日志 (中文)</a> · <a href="CHANGELOG_EN.md">Changelog (EN)</a>
-</p>
+## 来源与致谢
 
-<p align="center">
-  面向 Mac、iPhone 与 iPad 的原生 SwiftUI 音乐客户端（macOS 15+ · iOS / iPadOS 16+ · GNU AGPL-3.0 开源免费）
-</p>
+本项目是融合二次开发版，基座来自 [91vrvd/Coda](https://github.com/91vrvd/Coda)
+（其上游为 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)），动态歌词舞台
+融合自 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)。
+上游的许可与致谢声明完整保留，请勿删除。上游原版说明见
+[docs/UPSTREAM-README.md](docs/UPSTREAM-README.md)、[README_EN.md](README_EN.md)
+与 [CHANGELOG.md](CHANGELOG.md)。
 
-<p align="center">
-  基于上游开源项目 <a href="https://github.com/Wow-CaiCai/Coda"><b>Wow-CaiCai/Coda</b></a> 复刻并持续深度二次开发 · 维护者：<a href="https://github.com/91vrvd"><b>91vrvd</b></a><br>
-  离线融合 <a href="https://github.com/chthollyphile/folia-major"><b>chthollyphile/folia-major</b></a> 原版 19 套动态歌词舞台（AGPL-3.0）
-</p>
+## 功能清单
 
-> **合规声明（重要）**
-> 本公开仓库及 Releases 发布的 macOS / iOS 安装包均遵循与原版 Coda 一致的最高合规标准：**不含任何内置自定义音源脚本、不含任何内置第三方平台插件（`.codaplugin`）、不含任何预设第三方音源或插件仓库地址**，且代码库中无任何硬编码凭据与隐私数据。安装完成后，请根据个人需要通过「设置 → 插件 / 自定义源管理」自行导入合法来源。
+基座功能（音效 DSP、10 段均衡器、K 歌、升降调/变速、动态歌词舞台、高潮速听、
+全平台收藏、听歌识曲等）保留不动，融合版在此之上增加：
 
-<p align="center">
-  <img src="docs/assets/screenshots/mac/player.png" width="88%" alt="Mac 正在播放：同步歌词与流动背景">
-</p>
+- **五插件预置**：汽水、波点、网易、酷狗、QQ 五个平台插件随包预置在
+  `Sources/Coda/Core/Plugins/BundledPlugins/`，开箱可用，不用手动导入。
+- **智能聚合音源**：多家聚合源实时竞速，音质选最高档、同等最高音质挑速度最快，
+  备源待命、断点续播切换。
+- **一起听**：6 位房间码 / 二维码邀请，双方切歌、暂停、拖进度、点歌进队列；
+  只同步歌曲标识与播放状态，不传音频、不传 Cookie、不传登录态，各端用自己的
+  账号本地解析。悬浮胶囊 + 悬浮窗形态，往边缘一滑隐藏。插件开关式，可远程关闭。
+  中继自建见 [docs/together-relay.md](docs/together-relay.md)。
+- **相声**：郭德纲、于谦相声专区，插件开关式（默认开，可远程关）。
+- **K 歌与音效**：用基座的 K 歌录音棚与 38 套 DSP 音效 + 10 段 EQ。
+- **自定义背景**：一键全局背景（全部页面显示），可选图裁剪 + 自动适配，
+  高透明毛玻璃界面。
+- **底栏二合一**：静止时上下两栏（迷你播放栏 + 导航栏），滑动合并为一栏保持
+  约 5 秒，左右滑切歌。
+- **开屏**：深红「一起」→ 黑金 UAENA 双画面，短文案每天随机。
+- **每日推荐通知**：固定艺人 / 随机 / 关闭三选项（默认关闭），自定义时段内
+  不定时推送一次。
+- **更新分级**：软公告弹窗 / 大更新重装可稍后 / 强更新（多条件同时满足才生效，
+  拉不到远程配置绝不强更）；半透明毛玻璃更新弹窗，按钮为「下载 IPA / 跳转商店 /
+  稍后」。
+- **全步骤日志**：用户操作与运行步骤脱敏记录，便于排查闪退、发热、卡顿。
 
-<p align="center">
-  <img src="docs/assets/screenshots/ios/bigcover-1.png" width="19%" alt="正在播放：果实">
-  <img src="docs/assets/screenshots/ios/bigcover-2.png" width="19%" alt="正在播放：WILDFLOWER">
-  <img src="docs/assets/screenshots/ios/bigcover-4.png" width="19%" alt="正在播放：海浪">
-  <img src="docs/assets/screenshots/ios/bigcover-6.png" width="19%" alt="正在播放：阿司匹林">
-  <img src="docs/assets/screenshots/ios/bigcover-11.png" width="19%" alt="正在播放：Havana">
-</p>
+新增功能一律做成插件模式（预置、可开关、可远程关），不往核心里塞；改核心前
+先对照上游与最近新增排查。
 
----
+## 源码结构
 
-## ✨ 18 大核心新增与重磅升级一览（不用翻日志，直接看这里）
-
-> 基于原版 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda) 深度二次开发，完整保留简洁流畅的苹果原生体验，同时做了 **18 大方向 / 28+ 项重磅升级与底层修复**（完整版本演进详见 [CHANGELOG.md](CHANGELOG.md)，详细入口与用法见下方功能表）：
-
-1. **🎛️ 38 套专业音乐音效 + 10 段均衡器**：内置人声增强、重低音、3D/8D 空间声场、音乐厅/录音室/演唱会、苹果母带 Hi-Fi、哈曼 2019 及 iPhone/MacBook/AirPods 专属声学校准，本地 DSP 实时处理，关音效零开销原声直通。
-2. **🎚️ 专业升降调 / 变速 + 独家「变速无极补偿（0%～100%）」**：支持按半音升降调、精细音分微调（含 432Hz）、目标 BPM 变速、人声共振峰、声道平衡、单曲记忆、AB 段落循环与节拍器；独创 `AVAudioUnitVarispeed` 无极补偿滑块，大幅消除降调电音。
-3. **🔥 音乐高潮节点一键直达（3 层精准识别）**：优先拉取网易云官方毫秒级副歌节点，QQ/酷狗/汽水/Spotify 等全平台自动离线检测重复副歌首句，纯音乐自动黄金比例定位，进度条高亮高潮区间，点一下 🔥 秒进副歌。
-4. **⚡ 高潮速听连播模式（刷歌神器）**：支持自定义每首高潮听多久（`15s / 30s / 45s / 1 分钟 / 90s` 或 `10～180s` 任意微调），可选「全部生效」或「仅推荐/探索生效」。开启后切歌直接进高潮，播满自动切下一首高潮连播！**手机长按 / 电脑右键 🔥 火苗** 随时弹出快捷菜单切时长或切「本首听完整版」。
-5. **❤️ 全平台收藏歌单（自动同步跟随）**：把已登录全部平台的「我喜欢的音乐」融合成一张完整歌单，切号、刷新、点红心/取消红心自动实时同步跟随；还可在设置里自由勾选任意平台任意歌单融入，支持跨平台智能去重（自动保留 Live/Remix）和穿插混排。
-6. **🌈 离线内置 Folia 原版 19 套动态歌词舞台 + 6 套背景**：完整离线内嵌 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) v0.8.4（镜台 3D、商籁、花火、町景、雾笺、隐喻、莫奈等 19 套 WebGL 舞台 + 6 套背景），无黑框全屏融合，支持全屏沉浸自动隐藏秒数自定义（默认 15s）与 GPU 降热优化。
-7. **📺 Folia 纯净大屏投屏 + 电视独立 16:9 第二屏**：支持 Apple 隔空投屏视频镜像（iOS 接电视自动在电视独立全屏播动态歌词，手机照常自由操作；Mac 一键投外接屏全屏窗口）+ 局域网二维码实时同步投屏。
-8. **🖼️ 长按多选歌词 → Folia 实时 WebGL 高清分享卡片**：长按歌词自由勾选多句，直接抓取 19 套 Folia 实时舞台原画渲染高清海报，支持放大预览与自定义署名。
-9. **🔤 歌词自定义字体导入**：支持导入本地 `.ttf / .otf / .ttc` 字体文件动态注册，实时预览切换、重启依然生效，一键恢复系统默认。
-10. **🎤 伴奏、可选本地 AI 分轨 & 全重构 K 歌录音棚**：无需下载模型即可搜索在线纯伴奏并完整继承原曲同步歌词；进阶支持按需下载本地 AI 分轨模型。K 歌房基于 48kHz PCM + `AVAudioEngine` + vDSP 自动对齐重构，支持倒计时、暂停/重唱、原唱/伴奏/跟唱无串音切换、防录原唱、实时耳返、混响降噪与分轨混音导出。
-11. **🚗 车载驾驶模式 + 蓝牙歌词同步校准 + Apple CarPlay**：连车机蓝牙自动唤起大按钮盲操驾驶模式（播控上移、可折叠音效/升降调、大尺寸高潮连播条、抽屉歌单）；修复蓝牙车机无歌名/不能切歌/停播/歌词慢几秒问题，新增蓝牙歌词提前量偏移微调与 CarPlay 适配。
-12. **🏝️ 锁屏 / 灵动岛深度治理 + LiveContainer 完美兼容**：修复 LiveContainer 锁屏无播控与锁屏播错卡死；拆分「锁屏歌词」与「封面歌词」彻底消除灵动岛封面闪烁；支持长按灵动岛悬浮播控与歌词；默认开启「与其他应用智能切换共存」，刷完短视频/微信语音自动恢复播控。
-13. **🎙️ 听歌识曲（支持麦克风 + 本机系统音频内录）**：搜索栏右侧常驻一键识曲入口，支持哼唱、外放与本机内录识曲。
-14. **📻 网易云播客 + 点喜欢直达歌曲所属平台**：登录即可读取订阅的网易云播客；开启后听哪家平台点红心就自动存回哪家的「我喜欢的音乐」。
-15. **🔍 搜索历史 + 相似音乐原地试听 + 歌单定位当前播放**：自动保存/去重/管理搜索历史；查看相似音乐可原地试听不跳出歌词页并一键加入待播清单；长歌单支持一键定位当前正在播放的歌曲；音乐库支持各平台折叠与长按拖动排序。
-16. **📱 Safari 风格极简胶囊底栏 + 双指长按快捷面板**：竖屏底栏可收成极简小胶囊（左推荐、右音乐库、上划探索、左右滑切歌），任意界面双指长按呼出快捷控制面板；专属精选推荐支持小方块模式与长按拖动排序。
-17. **⏱️ 歌词页自动全屏时间可调 + 听歌报告增强 + 自定义睡眠定时**：iOS 歌词播放页自动全屏延迟从写死 3 秒改为可自由调节（默认 15 秒，支持 3～60 秒或永不自动全屏）；新增应用内音量开关、听歌时长统计开关（可关更省电）、常听歌/歌手可点击、自定义分钟/时刻睡眠定时。
-18. **🍃 轻量省电模式 & 底层稳定性根治**：一键省电模式降低发热耗电；彻底根治 iOS 17+ 直通无声、音质发干发扁、降调失真、Mac 钥匙串反复弹密码、关窗闪退、浅/深色弹窗看不清、MacBook 默认分栏歌词阈值等数十项真机 Bug，通过 **768/768** 全套单元测试。
-
----
-
-## 目录
-
-- [一、91vrvd 二次开发核心升级与全量功能清单（附入口与用法）](#一91vrvd-二次开发核心升级与全量功能清单附入口与用法)
-  - [1. 专业音乐音效、调音引擎与音频底层深度修复](#1-专业音乐音效调音引擎与音频底层深度修复)
-  - [2. 歌曲伴奏、可选本地 AI 分轨与全重构 K 歌录音棚](#2-歌曲伴奏可选本地-ai-分轨与全重构-k-歌录音棚)
-  - [3. Folia 19 套沉浸式动态歌词舞台、大屏投屏、自定义字体与分享卡片](#3-folia-19-套沉浸式动态歌词舞台大屏投屏自定义字体与分享卡片)
-  - [4. 音乐高潮节点 & 高潮速听连播模式](#4-音乐高潮节点--高潮速听连播模式)
-  - [5. 全平台收藏歌单（同步跟随）、播客、识曲与歌单体验升级](#5-全平台收藏歌单同步跟随播客识曲与歌单体验升级)
-  - [6. 车载驾驶模式、蓝牙歌词同步、CarPlay、锁屏与灵动岛深度修复](#6-车载驾驶模式蓝牙歌词同步carplay锁屏与灵动岛深度修复)
-  - [7. 极简交互、轻量省电、运行日志与双端稳定性重构](#7-极简交互轻量省电运行日志与双端稳定性重构)
-- [二、原生设计语言与多端画廊（继承自原版 Coda）](#二原生设计语言与多端画廊继承自原版-coda)
-- [三、下载、安装与首次启动指南](#三下载安装与首次启动指南)
-- [四、从源码自行构建](#四从源码自行构建)
-- [五、迭代版本历史](#五迭代版本历史)
-- [六、致谢与开源协议（AGPL-3.0）](#六致谢与开源协议agpl-30)
-
----
-
-## 一、91vrvd 二次开发核心升级与全量功能清单（附入口与用法）
-
-本分支在完整保留原版 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda) 极简原生体验、Cover Flow、封面取色流动背景、AutoMix、AMLL TTML 逐字歌词与 iCloud 同步的基础上，历经 `v0.1.4 → v0.1.5 → v0.1.6 → v0.1.7 Studio` 持续高强度迭代打磨，新增并深度修复了以下 **28+ 项真实可用、无占位空壳** 的功能与底层问题：
-
-### 1. 专业音乐音效、调音引擎与音频底层深度修复
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **38 套内置专业音效预设 + 10 段均衡器** | 内置人声增强、重低音、空间环绕、3D/8D、音乐厅、录音室、演唱会、影院、苹果母带 Hi-Fi、哈曼 2019 及针对 iPhone / MacBook / AirPods 的专属声学校准；支持 10 段 EQ 精细调节、防爆音动态保护与自定义预设保存。全部本地 DSP 零联网运行，关闭音效时走原声直通零损耗。 | 播放页「`···` → 音效与专业调节」或「设置 → 专业音效、AI 分轨与 K 歌」 |
-| **专业变调 / 变速 + 变速无极补偿（0%～100%）** | 支持按半音精准升降调（变调不变速）、精细音分微调（含 432 Hz 预设）、多档位播放速度调节（含 BPM 目标节奏计算）、人声音色/共振峰调节、左右声道平衡、立体声宽度、单曲参数记忆、AB 段落循环与节拍器。<br>**独家增强**：完整接入 `AVAudioUnitVarispeed` **0%～100% 变速无极补偿滑块**（0% 严守原速，100% 全程无相位声码器失真变调，中间任意比例平滑联动且总音高精确守恒），同步校正歌词/Folia/锁屏时钟速率。 | 播放页「音效与专业调节 → 专业调节」；车载驾驶模式主界面同步提供滑动升降调与常用倍速快捷按钮 |
-| **音频底层深度修复（全版本 iOS 16–27 & macOS）** | ① 彻底根治部分 iOS 17+ 机型直通播放或非混响预设「进度条走但完全无声」的硬伤；<br>② 彻底消除音质发干发扁（`AUPeakLimiter` `PreGain` 归零、移除双重限幅叠加与 iOS AutoMix 隐藏压缩器）；<br>③ 提升 `AVAudioUnitTimePitch.overlap`（iOS 24 / macOS 32）根治降调金属电音；<br>④ 修复 AutoMix 切歌覆盖用户速度、轻量省电模式误屏蔽手动调音以及速度标签显示误差。 | 开箱自动生效，零配置 |
-
-### 2. 歌曲伴奏、可选本地 AI 分轨与全重构 K 歌录音棚
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **在线伴奏匹配 + 原曲同步歌词继承** | 不下载任何模型即可搜索并播放当前歌曲的纯伴奏版本，自动继承原曲精准同步歌词，彻底解决伴奏无歌词或节奏对不上的问题。 | 播放页「音效与专业调节 → 伴奏与分轨」 |
-| **可选本地 AI 人声分离与多轨混音** | 独立可选模块，默认不强制下载或加载任何模型；按需展示模型大小、性能与适用设备，支持离线分轨、下载/删除/缓存管理，以及原唱 / 纯伴奏 / 纯人声 / 跟唱独立音量调节。 | 「设置 → 专业音效、AI 分轨与 K 歌 → 本地 AI 模型管理」 |
-| **全重构 K 歌录音棚** | 参考唱吧 / 全民 K 歌核心体验重构底层：统一 48 kHz PCM 预准备与 `AVAudioEngine` 原生管线，支持开唱倒计时、暂停/继续/重唱、原唱/伴奏/跟唱无串音切换、防录进原唱、实时耳返、人声混响/降噪、vDSP 自动录音延迟对齐校准；人声与伴奏分轨持久化存储，录完可自由拖动进度条回听（歌词独立隔离不与当前播放歌曲串台）、调混音比例并本地导出作品。 | 播放页「`···` → K 歌」或音效面板右下角「K 歌」按钮 |
-
-### 3. Folia 19 套沉浸式动态歌词舞台、大屏投屏、自定义字体与分享卡片
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **离线内嵌原版 `folia-major` 19 套舞台 + 6 套背景** | 完整离线内置 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) v0.8.4 渲染器（镜台 3D、商籁、凝彩、绘光、花火、町景、雾笺、隐喻、经典、时计、游丝、星图、雨夜、回环、群唱、调谐等 **19 套视觉舞台** + 隐现 / 通用 / 莫奈 / 漫游 / 晴空 / 透明 **6 套背景**），零黑框全屏无缝融合；支持常规半透明底栏与「全屏沉浸」（一键立即隐藏全部控件，唤出后可自定义 3～120 秒自动再隐，默认 15 秒）；默认关闭更省电，内含 GPU 降热（停用冗余底层动画、iOS DPR 限制与热状态自适应帧率）及防切背景/失焦卡死修复。 | 播放页底栏「`✨` Folia」按钮，或「设置 → 外观与交互 / 通用与交互」 |
-| **Folia 纯净画面投屏 & 电视独立 16:9 第二屏** | 支持 **Apple 隔空投屏视频镜像**（iOS 连上电视/外接屏自动在电视独立渲染 16:9 纯净全屏 Folia 舞台，手机端保持自由操作；macOS 支持一键直投外接显示器全屏窗口）+ **局域网扫码 / 网址实时 SSE 投屏**（支持附近 SSDP/Bonjour 设备发现、真实连接状态判断不误报「投屏中」、空闲 90 秒自动停服省电）。 | Folia 动态歌词右上角「投屏」按钮 |
-| **歌词自定义字体导入** | 支持从本地导入 `.ttf / .otf / .ttc` 字体文件，安全复制到 App 持久化目录并通过 CoreText 动态注册加载；支持字体列表管理、实时预览、自由切换与一键恢复系统默认，重启依然生效。 | 「设置 → 外观与交互 / 通用与交互 → 歌词自定义字体」 |
-| **长按多选歌词 → Folia 实时 WebGL 高清分享卡片** | 在歌词界面长按任意一行即可自由勾选多句歌词，直接基于 19 套 Folia 实时 WebGL 舞台原画渲染高清分享图；支持放大预览、自定义右侧署名（默认 `91vrvd`，可修改/留空），底部固定标注 **`GitHub:91vrvd`**；彻底修复退键盘、iPhone 预览溢出压字及关闭窗口 `SIGABRT` 崩溃。 | 播放页歌词界面长按任意歌词 |
-| **听歌报告融合升级** | 以官方 0.1.7 听歌报告为主体，整合听歌时长统计独立开关（关闭更省电）、常听歌曲与常听歌手支持点击直达、导出长图支持自定义署名（默认 `91vrvd`）与底部固定 **`GitHub:91vrvd`** 水印。 | 「音乐库 → 听歌报告」 |
-
-### 4. 音乐高潮节点 & 高潮速听连播模式
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **3 层零空转「音乐高潮节点」一键直达** | 优先拉取网易云官方毫秒级副歌时间戳，全平台（QQ / 酷狗 / 汽水 / Spotify 等）自动离线检测歌词重复副歌并精准回溯至副歌首句，纯音乐自动回落黄金比例；进度条高亮显示高潮区间与发光起跳点，轻点 🔥 立刻直达高潮。 | 普通播放页底栏 🔥、Folia 底栏 🔥、车载驾驶模式大尺寸盲操高潮条 |
-| **高潮速听连播模式（自定义时长 + 推荐自动连播）** | 开启后，切歌或听推荐时自动直达歌曲高潮，按自定义时长（快捷 **15 秒 / 30 秒 / 45 秒 / 1 分钟 / 90 秒**，支持 **10～180 秒** 滑块与 ±5 秒微调，默认 30 秒）倒计时播放，播满自动切到下一首歌的高潮继续无缝连播（含 iOS 后台切歌保活、暂停/关闭零空转定时器）。支持选择生效范围（「全部播放生效」或「仅推荐与探索生效」）；听中某首歌时拖离高潮段或点「本首听完整版」，本首完整播完、下一首继续高潮速听。 | ①「设置 → 全平台歌单与高潮速听」；<br>② 推荐页「专属精选推荐」右侧一键 `🔥 高潮速听` 胶囊；<br>③ **手机长按 / 电脑右键任意 🔥 火苗** 弹出原生快捷菜单（开关连播 / 本首听完整版 / 快捷切时长） |
-
-### 5. 全平台收藏歌单（同步跟随）、播客、识曲与歌单体验升级
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **全平台收藏歌单（同步跟随）** | 自动将所有已登录平台的「我喜欢的音乐」融合成一张完整的统一歌单，并在切号、歌单刷新或点红心/取消红心时实时自动同步跟随；支持在设置页或歌单内「管理歌单」按平台自由勾选/取消勾选任意歌单融入、跨平台同名同歌手智能去重（自动保留 Live/Remix 独立版本）、3 种混排方式（各平台穿插 / 按平台顺序 / 按歌名）、按平台筛选、歌单内搜索与无凭据本地缓存（冷启动秒开）。 | macOS / iOS「音乐库」顶部置顶 2×2 封面拼贴卡片；「设置 → 全平台歌单与高潮速听」 |
-| **听歌识曲（麦克风 + 本机系统音频内录）** | 重构抗混叠重采样、多声道混音与 iOS 蓝牙音频会话恢复，支持外放/哼唱与本机内录识曲，搜索栏右侧常驻一键识曲入口。 | 搜索页搜索框右侧听歌识曲图标 |
-| **搜索历史记录 & 查看相似音乐（原地试听）** | 搜索页自动持久化记录历史（自动去重合并、按最近时间排序、支持单条删除与一键清空）；播放页「查看相似音乐」支持原地点击试听不跳出歌词页、一键全部加入待播清单及返回上次查询列表。 | 搜索页默认态；播放页「`···` → 查看相似音乐」 |
-| **网易云播客 & 点喜欢直达歌曲原平台** | 登录网易云后读取并展示个人订阅的网易云播客；开启「点喜欢默认收藏到歌曲所属平台歌单」后，点红心自动存入该歌曲原所属平台的「我喜欢的音乐」。 | 「音乐库」网易云播客入口；「设置 → 外观与交互 / 通用与交互」 |
-| **音乐库效率增强与统一下载修复** | 多平台歌单支持一键展开/收起、长按拖动自定义平台展示顺序、无凭据歌单本地缓存（消除冷启动慢一拍）、歌单内一键定位当前播放歌曲、修复异常下载并支持统一输出 MP3 格式。 | 「音乐库」与歌单页面 |
-
-### 6. 车载驾驶模式、蓝牙歌词同步、CarPlay、锁屏与灵动岛深度修复
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **车载驾驶模式（盲操大按钮）** | 蓝牙连车自动唤起（可开关），大尺寸播控上移、可折叠专业音效/升降调/倍速控制、抽屉式播放列表、大尺寸一键直达高潮与连播按钮，行车单手盲操更安全。 | 播放页底栏「`🚗` 汽车图标」或「设置 → 车载蓝牙、锁屏歌词与统计」 |
-| **车载蓝牙歌词同步校准 & Apple CarPlay 适配** | 修复连接车机蓝牙不显示歌名、无法切歌、播完一首停播及车机歌词延迟数秒的问题；新增车载蓝牙歌词显示与提前量/同步偏移微调，完善 Apple CarPlay 列表/播控与连接动态歌词提醒。 | 「设置 → 车载蓝牙、锁屏歌词与统计」 |
-| **锁屏 / 控制中心 / 灵动岛深度治理** | 兼容 LiveContainer 环境恢复锁屏与控制中心播控；修复锁屏歌曲出错卡死不自动切下一首；彻底解决灵动岛封面频繁闪烁刷新并拆分「锁屏歌词」与「封面歌词」独立开关；支持长按灵动岛悬浮播控与歌词；默认开启「与其他应用智能切换共存」（刷完短视频或微信语音后自动恢复锁屏与灵动岛播控）。 | 「设置 → 车载蓝牙、锁屏歌词与统计」&「通用与交互」 |
-
-### 7. 极简交互、轻量省电、运行日志与双端稳定性重构
-
-| 功能模块 | 功能说明与亮点 | 入口与使用方法 |
-| :--- | :--- | :--- |
-| **Safari 风格极简胶囊底栏 & 双指长按快捷面板** | 竖屏底栏收成极简胶囊（左推荐、右音乐库、中间上划探索、左右滑动切歌，修复键盘弹出点空白处自动收起）；任意界面双指长按或设置页左上角打开快捷控制面板。 | 「设置 → 通用与交互 → Safari 风格极简胶囊底栏」 |
-| **专属精选推荐小方块模式 & 长按拖动排序** | 推荐页大卡片支持切换紧凑小方块网格，长按卡片可自由拖动自定义先后顺序。 | 「设置 → 外观与交互 / 通用与交互」& 推荐页长按卡片 |
-| **歌词播放页自动全屏时间可调（iOS）** | 解除原版写死 3 秒就自动收起底栏进全屏的限制，默认拉长至 **15 秒**，支持自由选择 `3 / 5 / 10 / 15 / 20 / 30 / 45 / 60 秒` 或 `永不自动全屏`。 | iOS「设置 → 通用与交互 → 歌词播放页自动全屏时间」 |
-| **应用内音量滑块 & 自定义睡眠定时** | 支持在 App 内显示/调节音量及系统音量联动；睡眠定时支持按分钟倒计时、指定时刻或播完本曲自动停止。 | 播放页音量条与睡眠定时菜单；「设置 → 车载蓝牙、锁屏歌词与统计」 |
-| **性能与轻量省电模式 + 运行日志** | 一键关闭动态封面、Folia 舞台、频谱 FFT 与高耗渲染，降低发热与电量消耗；提供防崩溃的「运行日志」查看与导出，方便排查播放与网络问题；消除 macOS 每次启动弹钥匙串密码提示；修复浅色/深色模式弹窗对比度与 MacBook 分栏歌词阈值。 | 「设置 → 性能与轻量省电」&「运行日志」 |
-
----
-
-## 二、原生设计语言与多端画廊（继承自原版 Coda）
-
-本版本严格延续原版 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda) 的原生 SwiftUI 视觉语言，所有进阶功能均按需收纳在合理的二级入口或弹出面板中，日常打开依然简洁、轻快、流畅：
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/coverflow-library.png" width="48%" alt="封面流：音乐库">
-  <img src="docs/assets/screenshots/ios/coverflow-songs.png" width="48%" alt="封面流：歌单中的歌曲">
-</p>
-<p align="center"><sub>横屏 Cover Flow</sub></p>
-
-<p align="center">
-  <img src="docs/assets/screenshots/ios/lyrics-6.png" width="23%" alt="逐字歌词">
-  <img src="docs/assets/screenshots/ios/lyrics-7.png" width="23%" alt="逐字歌词">
-  <img src="docs/assets/screenshots/ios/lyrics-4.png" width="23%" alt="逐字歌词">
-  <img src="docs/assets/screenshots/ios/comments.png" width="23%" alt="歌曲评论">
-</p>
-<p align="center"><sub>逐字同步歌词 · 翻译与注音 · 评论</sub></p>
-
-<p align="center">
-  <img src="docs/assets/screenshots/mac/home.png" width="48%" alt="Mac 推荐页">
-  <img src="docs/assets/screenshots/mac/lyrics.png" width="48%" alt="Mac 正在播放与同步歌词">
-</p>
-<p align="center"><sub>macOS 原生桌面体验</sub></p>
-
----
-
-## 三、下载、安装与首次启动指南
-
-前往本仓库 **[Releases](https://github.com/91vrvd/Coda/releases)** 下载对应平台的合规发布包：
-
-### macOS（Apple Silicon / Intel，macOS 15+）
-1. 下载 `Coda-0.1.7-Studio-Public-macOS.zip` 并解压，将 `Coda.app` 拖入「应用程序（`/Applications`）」文件夹。
-2. 由于开源版本采用本地 ad-hoc 签名、未经 Apple 公证，首次打开若系统提示「无法验证开发者」或「已损坏」，请在终端执行一次以下命令解除隔离标记即可正常打开：
-   ```bash
-   xattr -cr /Applications/Coda.app
-   ```
-   或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
-
-### iOS / iPadOS（iOS 16+）
-1. 下载未签名的 `Coda-0.1.7-Studio-Public-iOS.ipa`。
-2. 使用 **AltStore / SideStore / TrollStore / LiveContainer** 等合规自签工具安装到你的设备。
-
-### 首次使用提示
-- **合规纯净包**：安装后默认不内置任何第三方平台插件或自定义音源。请前往 **「设置 → 插件」** 或 **「设置 → 自定义源管理」** 按需导入你自己的合法来源，或直接播放本地离线音频。
-- **快捷小技巧**：在播放页轻点底部 **🔥 火苗** 可一键直达高潮；**手机长按 / 电脑右键 🔥 火苗** 可直接弹出高潮速听连播菜单（一键开关、本首听完整版、快选 15s/30s/45s/1分钟/90s）。
-
----
-
-## 四、从源码自行构建
-
-```bash
-# 1. 克隆仓库
-git clone https://github.com/91vrvd/Coda.git
-cd Coda
-
-# 2. 运行单元测试
-swift test --skip LyricsSynchronizationTests
-swift test --filter LyricsSynchronizationTests
-./Scripts/test-streaming-playback.sh
-
-# 3. 构建 macOS Release 应用（输出至 .build/app/Coda.app）
-./Scripts/build-app.sh release
-
-# 4. 构建 iOS Release 应用（需要 Xcode）
-xcodebuild -project ios/CodaIOS.xcodeproj -scheme CodaIOS \
-  -configuration Release -destination 'generic/platform=iOS' \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+```
+Config/AppIdentity.xcconfig        应用名、包名等身份配置（勿放签名凭据）
+Sources/Coda/                      核心与功能代码
+  Core/                            播放、插件、音源、存储、日志等
+  Core/Plugins/BundledPlugins/     五个预置插件（.codaplugin）
+  DesignSystem/                    玻璃拟态等设计系统
+  Features/                        各页面与功能
+  Features/Uaena/                  融合版新增：一起听、相声、自定义背景、
+                                   开屏、每日推荐、公告等
+Sources/iOS&iPadOS/                iOS 入口与配置
+  Config/Shared.xcconfig           版本号 MARKETING_VERSION、构建号
+                                   CURRENT_PROJECT_VERSION、包名、部署目标
+ios/CodaIOS.xcworkspace            iOS 工程入口（Xcode 打开这个）
+ios/CodaIOS.xcodeproj              iOS 工程
+PluginSDK/                         插件开发 SDK 与指南
+Scripts/                           构建、源生成等脚本
+Tests/                             单元测试
+docs/                              架构、开发、发布文档
+remote-config.json                 远程开关配置样例（更新分级、一起听开关等）
 ```
 
----
+## 本地构建教程
 
-## 五、迭代版本历史
+环境：macOS + Xcode 26.3（CI 使用版本；本地 26.x 一般可编，产物兼容性以真机
+验证为准）。
 
-完整的版本迭代历程（涵盖 `v0.1.4-Studio → v0.1.5-Studio → v0.1.6-Studio → v0.1.7-Studio` 每一轮功能升级与真机 Bug 根治记录）请查看：
-- 中文更新日志：[CHANGELOG.md](CHANGELOG.md)
-- English Changelog：[CHANGELOG_EN.md](CHANGELOG_EN.md)
+1. 克隆仓库后用 Xcode 打开 `ios/CodaIOS.xcworkspace`，Scheme 选 `CodaIOS`。
+2. 身份配置在 `Config/AppIdentity.xcconfig`：`CODA_APP_NAME`、
+   `CODA_BUNDLE_IDENTIFIER`（默认 `app.uaena.music`）。不要把签名凭据写进仓库。
+3. 版本号与构建号在 `Sources/iOS&iPadOS/Config/Shared.xcconfig`：
+   `MARKETING_VERSION` 为版本号，`CURRENT_PROJECT_VERSION` 为构建号，
+   每次出包递增构建号。
+4. 签名：工程默认 `CODE_SIGN_STYLE = Automatic`、`DEVELOPMENT_TEAM` 为空。
+   真机调试时在 Xcode 里选自己的 Team；出未签名 IPA 时关签名（见下）。
+5. iPad 版与手机版同工程、不同构建参数：包名 `app.uaena.music.ipad`、
+   设备族仅 iPad（`TARGETED_DEVICE_FAMILY=2`），其余相同。
 
----
+命令行出未签名双端 IPA（与 CI 相同做法）：
 
-## 六、致谢与开源协议（AGPL-3.0）
+```bash
+# 手机版
+xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath /tmp/ios-dd \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+mkdir -p /tmp/payload/Payload
+cp -R /tmp/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app /tmp/payload/Payload/
+(cd /tmp/payload && zip -qry UaenaMusic-iPhone.ipa Payload)
 
-本项目严格遵循开源精神与原作者授权协议，向以下优秀开源项目致以诚挚感谢（完整版本、改动记录与许可全文见 [ThirdPartyNotices/README.md](ThirdPartyNotices/README.md)）：
+# iPad 版（包名分开、设备族只 iPad）
+xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath /tmp/ios-dd-ipad \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  CODA_BUNDLE_IDENTIFIER=app.uaena.music.ipad TARGETED_DEVICE_FAMILY=2 build
+mkdir -p /tmp/payload2/Payload
+cp -R /tmp/ios-dd-ipad/Build/Products/Release-iphoneos/CodaIOS.app /tmp/payload2/Payload/
+(cd /tmp/payload2 && zip -qry UaenaMusic-iPad.ipa Payload)
+```
 
-| 开源仓库 | 在本项目中的作用 | 协议 |
-| :--- | :--- | :--- |
-| **[Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)** | **直接上游原版项目**（原生 SwiftUI 架构、聚合视图、Cover Flow、插件体系等） | AGPL-3.0 |
-| **[chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)** | 离线内嵌原版 **19 套沉浸式动态歌词舞台与 6 套背景渲染器**（v0.8.4，详见 [Folia.md](ThirdPartyNotices/Folia.md)）及插件接口规范 | AGPL-3.0 |
-| [missuo/kumone](https://github.com/missuo/kumone) | 上游派生来源 | LGPL-3.0 |
-| [youshen2/MeloX](https://github.com/youshen2/MeloX) | 播放引擎、AutoMix、逐字歌词与滚动动效 | GPL-3.0-only |
-| [mjhydri/BeatNet](https://github.com/mjhydri/BeatNet) | AutoMix 节拍分析模型（经 MeloX 转为 Core ML） | CC BY 4.0 |
-| [dimitris-c/AudioStreaming](https://github.com/dimitris-c/AudioStreaming) | 底层流式音频播放管线 | MIT |
-| [amll-dev/amll-ttml-db](https://github.com/amll-dev/amll-ttml-db) | AMLL TTML 逐字歌词（运行时按需获取） | CC0-1.0 |
-| [WXRIW/Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper) | 多源歌词匹配与 KRC 解码 | Apache-2.0 |
-| [sodahub-org/libresoda](https://github.com/sodahub-org/libresoda) · [Mintcolour/bodian-music-api](https://github.com/Mintcolour/bodian-music-api) | 音频/歌词格式解码 | AGPL-3.0 |
-| [XIaodou0416/Beans-Music](https://github.com/XIaodou0416/Beans-Music) · [lucide-icons/lucide](https://github.com/lucide-icons/lucide) · [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle) | 数据模型、界面图标与桌面组件 | MIT / ISC |
+未签名 IPA 需用自己的证书签名后安装。发布包必须是干净包：不带任何账号、
+登录态、Cookie、证书、日志与个人数据。
 
-本仓库整体以 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源发布（改编自 GPL-3.0 的文件保留原许可证，详见 [COPYING](COPYING)）。二次开发维护者：**[91vrvd](https://github.com/91vrvd)**。内容版权归原权利人所有，本项目仅供技术学习与个人本地播放体验研究使用。
+## GitHub Actions 构建教程
+
+工作流：`.github/workflows/ios-test-ipa.yml`，**仅手动触发**
+（`workflow_dispatch`，push 不会自动构建）。
+
+1. 出包前先递增 `Shared.xcconfig` 的 `CURRENT_PROJECT_VERSION` 并提交推送。
+2. 在 GitHub 仓库 Actions 页选择 “Uaena iOS IPA (unsigned)” → Run workflow。
+3. 运行环境为 macos-26-intel 单池，Xcode 26.3（缺失时回退最新 26.x），
+   一次构建同时产出手机版与 iPad 版两个未签名 IPA。
+4. 构建完成后在该次运行的 Artifacts 下载 `UaenaMusic-unsigned-macos-26-intel`，
+   内含 `UaenaMusic-iPhone.ipa` 与 `UaenaMusic-iPad.ipa`。
+5. 下载后核对大小与 sha256、包名、Assets.car、五插件预置，再签名/上架。
+
+注意：私有仓库的 Actions 分钟按 macOS 10 倍扣费，单池手动触发就是为省额度；
+不要改回双池或 push 自动触发。
+
+## 一起听中继自建
+
+一起听需要一个轻量中继服务同步房间状态。协议与自建方法见
+[docs/together-relay.md](docs/together-relay.md)。客户端通过远程配置
+`together: {enabled, baseUrl}` 指向中继地址；中继只存房间状态，不存账号与音频。
+
+## 统一源上架说明
+
+商店源为 AltStore 风格的 source.json，条目结构可参考
+`Scripts/altstore-source.sh` 生成的格式。每个应用一条，关键字段：
+
+```jsonc
+{
+  "name": "Uaena Music",
+  "bundleIdentifier": "app.uaena.music",       // iPad 版为 app.uaena.music.ipad
+  "developerName": "Uaena",
+  "versions": [{
+    "version": "0.5.16",                        // 与 MARKETING_VERSION 一致
+    "buildVersion": "152",                      // 与 CURRENT_PROJECT_VERSION 一致
+    "date": "2026-12-17",
+    "localizedDescription": "更新说明",
+    "downloadURL": "https://<托管域名>/<路径>/UaenaMusic-0.5.16-152-iPhone.ipa",
+    "size": 22924502                            // IPA 准确字节数，须与文件一致
+  }]
+}
+```
+
+上架流程：IPA 上传到托管服务器 → 更新 source.json 对应条目（只换目标应用，
+其余条目不动）→ 部署后公网回读 source.json 并对下载 URL 做 HEAD 核对大小。
+版本号、构建号、size 任一与 IPA 不符，商店都会给出错误更新提示。
+
+## 常见问题
+
+- **构建号在哪里改？** `Sources/iOS&iPadOS/Config/Shared.xcconfig` 的
+  `CURRENT_PROJECT_VERSION`，每次出包递增；版本号改 `MARKETING_VERSION`。
+- **手机版和 iPad 版为什么分开？** 包名与设备族不同、分开签名，版本号保持同步，
+  商店里是两条独立条目。
+- **插件在哪里？** 预置插件在 `Sources/Coda/Core/Plugins/BundledPlugins/`；
+  自行开发插件看 `PluginSDK/GUIDE.md`。
+- **一起听连不上？** 先查远程配置 `together.enabled` 与 `baseUrl`，再查中继
+  `/health` 接口；协议见 docs/together-relay.md。
+- **强更新会不会把用户挡在门外？** 不会。强更新需多条件同时满足才生效，
+  拉不到远程配置时绝不强更，默认不强制。
+- **包里能带自己的账号数据吗？** 不能。发布包必须干净，不带账号、登录态、
+  Cookie、证书、日志。
+
+## 许可
+
+GNU AGPL-3.0，见 [LICENSE](LICENSE)。基座与上游的版权与致谢声明保留在
+仓库与文档中，分发时请一并保留。
