@@ -285,6 +285,7 @@ private extension View {
 
 private struct GeneralSettingsPage: View {
     @EnvironmentObject private var settings: SettingsManager
+    @AppStorage("uaena.together.floatHidden") private var togetherFloatHidden = false
 
     var body: some View {
         #if os(macOS)
@@ -387,7 +388,13 @@ private struct GeneralSettingsPage: View {
                     toggle("底栏二合一", detail: "静止时听歌栏与导航栏两栏；上下滑动时听歌栏滑进导航栏合成为一个状态栏，保持 5 秒后展开回两栏；听歌栏左右滑切歌", isOn: $settings.mergeBottomBar)
                     toggle("灵动岛长按悬浮播控与歌词", detail: "长按屏幕顶部灵动岛区域，展开悬浮窗支持切歌、进度条与实时歌词", isOn: $settings.dynamicIslandPullDownEnabled)
                 }
-                toggle("一起听", detail: "开启后界面出现悬浮入口，点击打开悬浮窗：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；关掉悬浮入口消失", isOn: $settings.togetherEnabled)
+                toggle("一起听", detail: "开启后界面出现悬浮入口，点击打开悬浮窗：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；长按悬浮胶囊可隐藏（不离房），关掉开关悬浮入口消失并离开房间", isOn: $settings.togetherEnabled)
+                if settings.togetherEnabled && togetherFloatHidden {
+                    Button("显示一起听悬浮按钮") {
+                        togetherFloatHidden = false
+                        ToastCenter.shared.show("一起听悬浮按钮已恢复显示")
+                    }
+                }
                 toggle("相声", detail: "开启时底部导航/侧栏有「相声」（郭德纲、于谦）；关掉去掉相声项", isOn: $settings.xiangshengEnabled)
                 toggle("专属精选推荐小方块模式", detail: "将推荐大卡片收成紧凑小方块一目了然，长按卡片可拖动排序", isOn: $settings.compactFeaturedCards)
                 if !settings.featuredCardOrder.isEmpty {

@@ -954,7 +954,7 @@ public struct IOSMainWindow: View {
                         .zIndex(999)
                 }
             }
-            .overlay { UaenaTogetherFloatingHost() }
+            .overlay { UaenaTogetherFloatingHost().environmentObject(player) }
             .background { UaenaAnnouncementHost() }
             .onChange(of: settings.xiangshengVisible) { visible in
                 if !visible, selectedTab == .xiangsheng {

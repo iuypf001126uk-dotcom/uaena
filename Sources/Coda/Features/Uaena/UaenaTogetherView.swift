@@ -11,7 +11,11 @@ struct UaenaTogetherView: View {
     var embedded = false
     @ObservedObject private var manager = UaenaTogetherManager.shared
     @ObservedObject private var settings = SettingsManager.shared
-    @EnvironmentObject private var player: PlayerService
+    // 150 闪退根因修复：悬浮窗挂在 IOSMainWindow 的 overlay 上，位于
+    // .environmentObject(player) 作用域之外，iOS 根部也没注入；进房后
+    // nowPlayingCard 首次访问 @EnvironmentObject 直接 fatal 闪退。
+    // 改观察单例，与 manager/settings 同模式，任何层级都安全。
+    @ObservedObject private var player = PlayerService.shared
 
     @State private var nickname = UserDefaults.standard.string(forKey: "uaena.together.nickname") ?? ""
     @State private var joinCode = ""
@@ -20,6 +24,8 @@ struct UaenaTogetherView: View {
     @State private var searching = false
     @State private var searchTask: Task<Void, Never>?
     @State private var showShare = false
+    @State private var qrImage: PlatformImage?
+    @State private var qrRoomCode: String?
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
 
@@ -53,6 +59,8 @@ struct UaenaTogetherView: View {
             .padding(.bottom, embedded ? 24 : 150)
         }
         .modifier(TogetherTitleModifier(embedded: embedded))
+        .onAppear { refreshQRCode() }
+        .onChange(of: manager.roomCode) { _ in refreshQRCode() }
         #if os(iOS)
         .sheet(isPresented: $showShare) {
             if let text = manager.shareText {
@@ -99,6 +107,7 @@ struct UaenaTogetherView: View {
                 }
 
             Button {
+                RunLog.info(.app, "一起听点击创建房间")
                 manager.createRoom(nickname: nickname)
             } label: {
                 Label(manager.phase == .connecting ? "正在建房…" : "创建房间", systemImage: "plus.circle.fill")
@@ -126,6 +135,7 @@ struct UaenaTogetherView: View {
                     #endif
                     .font(.system(.title3, design: .monospaced).weight(.semibold))
                 Button("加入") {
+                    RunLog.info(.app, "一起听点击加入房间")
                     manager.joinRoom(code: joinCode, nickname: nickname)
                 }
                 .buttonStyle(.borderedProminent)
@@ -152,8 +162,9 @@ struct UaenaTogetherView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let code = manager.roomCode,
-                   let qr = FoliaCastServer.makeQRCodeImage(from: "uaena://together/\(code)", scale: 6) {
+                // 二维码只在房间码变化时生成一次并缓存：body 每次重绘都新建
+                // CIContext 生成二维码是重活，失败降级为不显示，绝不拖崩页面。
+                if let qr = qrImage {
                     #if os(iOS)
                     Image(uiImage: qr)
                         .interpolation(.none)
@@ -411,6 +422,16 @@ struct UaenaTogetherView: View {
         .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
     }
 
+    private func refreshQRCode() {
+        guard let code = manager.roomCode, !code.isEmpty else {
+            qrImage = nil; qrRoomCode = nil; return
+        }
+        guard qrRoomCode != code else { return }
+        qrRoomCode = code
+        qrImage = FoliaCastServer.makeQRCodeImage(from: "uaena://together/\(code)", scale: 6)
+        RunLog.info(.app, "一起听二维码生成\(qrImage == nil ? "失败（已降级不显示）" : "成功") 房间 \(code)")
+    }
+
     private func runSearch() {
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
@@ -478,6 +499,11 @@ struct UaenaTogetherFloatingHost: View {
     @State private var restoredPosition = false
     @AppStorage("uaena.together.floatDX") private var savedDX: Double = 0
     @AppStorage("uaena.together.floatDY") private var savedDY: Double = 0
+    /// 胶囊隐藏（长按隐藏，边缘小把手/设置里恢复；不关插件、不离房，
+    /// 连接与同步保持）。持久化，重启保持用户选择。
+    @AppStorage("uaena.together.floatHidden") private var floatHidden = false
+    @State private var showHideMenu = false
+    @State private var suppressTapUntil = Date.distantPast
 
     private var visible: Bool { settings.togetherEnabled && manager.remoteEnabled }
 
@@ -496,6 +522,11 @@ struct UaenaTogetherFloatingHost: View {
                             .padding(.bottom, 96)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else if floatHidden {
+                        edgeHandle
+                            .padding(.trailing, 0)
+                            .padding(.bottom, 168)
+                            .transition(.opacity)
                     } else {
                         floatingButton(screen: proxy.size)
                             .offset(x: settledOffset.width + dragOffset.width,
@@ -507,6 +538,15 @@ struct UaenaTogetherFloatingHost: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
+                .confirmationDialog("隐藏一起听悬浮按钮？", isPresented: $showHideMenu, titleVisibility: .visible) {
+                    Button("隐藏") {
+                        floatHidden = true
+                        RunLog.info(.app, "一起听胶囊已隐藏（连接保持，边缘把手可恢复）")
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("隐藏不离开房间、不断开同步。屏幕右边缘留一个小把手，点一下恢复；设置里也能恢复显示。")
+                }
                 .onChange(of: visible) { isVisible in
                     if !isVisible { expanded = false }
                 }
@@ -527,6 +567,37 @@ struct UaenaTogetherFloatingHost: View {
         case .connecting, .reconnecting: return .orange
         case .idle: return .secondary
         }
+    }
+
+    /// 隐藏后的极小边缘把手：半透明贴右边缘，点一下恢复胶囊。
+    private var edgeHandle: some View {
+        Button {
+            floatHidden = false
+            RunLog.info(.app, "一起听胶囊已恢复显示（边缘把手）")
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 10, weight: .bold))
+                if manager.inRoom {
+                    Circle().fill(statusDotColor).frame(width: 6, height: 6)
+                }
+            }
+            .foregroundStyle(Theme.accent)
+            .frame(width: 16, height: 48)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.thinMaterial)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.20) : Color.white.opacity(0.20))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.primary.opacity(0.14), lineWidth: 1)
+            }
+            .contentShape(Rectangle().inset(by: -10))
+        }
+        .buttonStyle(.plain)
+        .opacity(0.75)
+        .accessibilityLabel("显示一起听悬浮按钮")
     }
 
     private func floatingButton(screen: CGSize) -> some View {
@@ -573,6 +644,8 @@ struct UaenaTogetherFloatingHost: View {
                 }
                 .onEnded { value in
                     if !dragging {
+                        // 长按隐藏菜单刚触发时松手不打开悬浮窗。
+                        if Date() < suppressTapUntil { return }
                         expanded = true
                         return
                     }
@@ -593,7 +666,15 @@ struct UaenaTogetherFloatingHost: View {
                     savedDY = Double(newY)
                 }
         )
-        .accessibilityLabel("一起听悬浮入口")
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.55)
+                .onEnded { _ in
+                    guard !dragging else { return }
+                    suppressTapUntil = Date().addingTimeInterval(0.8)
+                    showHideMenu = true
+                }
+        )
+        .accessibilityLabel("一起听悬浮入口，长按可隐藏")
     }
 
     private func panel(maxHeight: CGFloat) -> some View {

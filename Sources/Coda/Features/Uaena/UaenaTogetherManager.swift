@@ -212,10 +212,14 @@ final class UaenaTogetherManager: ObservableObject {
         self.nickname = Self.cleanNickname(nickname)
         phase = .connecting
         statusText = "正在建房…"
+        RunLog.info(.app, "一起听建房请求发送")
         Task { [weak self] in
             guard let self else { return }
             do {
-                var request = URLRequest(url: URL(string: "\(self.baseURL)/rooms")!)
+                guard let roomsURL = URL(string: "\(self.baseURL)/rooms") else {
+                    throw URLError(.badURL)
+                }
+                var request = URLRequest(url: roomsURL)
                 request.httpMethod = "POST"
                 request.timeoutInterval = 12
                 let (data, response) = try await URLSession.shared.data(for: request)
@@ -223,6 +227,7 @@ final class UaenaTogetherManager: ObservableObject {
                       let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let code = object["code"] as? String, !code.isEmpty
                 else { throw URLError(.badServerResponse) }
+                RunLog.info(.app, "一起听建房响应成功，房间 \(code.uppercased())，开始连接")
                 self.connect(code: code.uppercased())
             } catch {
                 self.phase = .idle
@@ -241,6 +246,7 @@ final class UaenaTogetherManager: ObservableObject {
         self.nickname = Self.cleanNickname(nickname)
         phase = .connecting
         statusText = "正在加入房间 \(code)…"
+        RunLog.info(.app, "一起听加入请求，房间 \(code)")
         connect(code: code)
     }
 
@@ -286,6 +292,7 @@ final class UaenaTogetherManager: ObservableObject {
             statusText = "一起听地址不对，稍后再试"
             return
         }
+        RunLog.info(.app, "一起听 WebSocket 连接中，房间 \(code)")
         let task = URLSession.shared.webSocketTask(with: url)
         socket = task
         socketGeneration += 1
@@ -352,9 +359,12 @@ final class UaenaTogetherManager: ObservableObject {
                 case .data(let data): text = String(data: data, encoding: .utf8)
                 @unknown default: text = nil
                 }
-                if let text, let data = text.data(using: .utf8),
-                   let envelope = try? JSONDecoder().decode(TogetherEnvelope.self, from: data) {
-                    handle(envelope)
+                if let text, let data = text.data(using: .utf8) {
+                    if let envelope = try? JSONDecoder().decode(TogetherEnvelope.self, from: data) {
+                        handle(envelope)
+                    } else {
+                        RunLog.warning(.app, "一起听消息解码失败，已忽略（\(data.count) 字节）")
+                    }
                 }
             } catch {
                 guard !Task.isCancelled, socket === task else { return }
@@ -440,13 +450,16 @@ final class UaenaTogetherManager: ObservableObject {
             startDriftCheck()
             statusText = isHost ? "房间已建好，把房间码发给对方" : "已加入房间，一起听"
             bestRoundTripMs = .greatestFiniteMagnitude
+            RunLog.info(.app, "一起听 welcome 到达，房间 \(roomCode ?? "?")，成员 \(members.count)，房主=\(isHost)，带状态=\(envelope.state != nil)")
             RunLog.info(.app, "一起听进房 \(roomCode ?? "?")，成员 \(members.count)，房主=\(isHost)")
             if let state = envelope.state { applyRemoteState(state, origin: nil, force: true) }
+            RunLog.info(.app, "一起听进房后处理完成")
         case "state":
             if let state = envelope.state {
                 applyRemoteState(state, origin: envelope.origin, force: false)
             }
         case "presence":
+            RunLog.info(.app, "一起听成员变化 event=\(envelope.event ?? "?")，成员 \(envelope.members?.count ?? members.count)")
             members = envelope.members ?? members
             hostId = envelope.hostId ?? hostId
             if envelope.event == "host_changed" {
@@ -488,6 +501,7 @@ final class UaenaTogetherManager: ObservableObject {
     }
 
     private func applyRemoteState(_ state: TogetherRoomState, origin: String?, force: Bool) {
+        RunLog.info(.app, "一起听应用远程状态 seq=\(state.seq ?? -1) force=\(force) 有歌=\(state.track != nil) playing=\(state.playing ?? false)")
         roomState = state
         if let seq = state.seq {
             guard force || seq > lastAppliedSeq else { return }
@@ -503,7 +517,7 @@ final class UaenaTogetherManager: ObservableObject {
         if let wire = state.track {
             let currentIdentity = player.currentTrack.map { TogetherWireTrack(track: $0).identity }
             if currentIdentity != wire.identity {
-                let queueWires = (state.queue?.isEmpty == false) ? state.queue! : [wire]
+                let queueWires = (state.queue?.isEmpty == false) ? (state.queue ?? [wire]) : [wire]
                 let localQueue = queueWires.compactMap { $0.localTrack() }
                 if let start = localQueue.first(where: { TogetherWireTrack(track: $0).identity == wire.identity })
                     ?? wire.localTrack() {

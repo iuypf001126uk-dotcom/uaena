@@ -241,7 +241,7 @@ struct MainWindow: View {
             .loginSheet(isPresented: $showLogin)
             .modifier(FirstLaunchOnboarding())
             #if os(macOS)
-            .overlay { UaenaTogetherFloatingHost() }
+            .overlay { UaenaTogetherFloatingHost().environmentObject(player) }
             #endif
             #if os(macOS)
             // iOS presents Now Playing exclusively in IOSMainWindow. Adding it
