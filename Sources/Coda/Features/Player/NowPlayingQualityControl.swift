@@ -142,9 +142,10 @@ struct NowPlayingQualityControl: View {
 }
 
 
-/// 高透毛玻璃音质气泡卡：各档音质（标准/较高/极高/无损/Hi-Res/母带/
-/// 最高）带规格大小与当前勾选，点选即切换当前歌曲；底部「切换音源」
-/// 进音源优选整页（功能保留）。
+/// 高透毛玻璃音质气泡卡：与播放页「歌词来源/-0.2 还原 +0.2/睡眠定时/
+/// 下载」同款深色毛玻璃（IMG_6256 定版）——大圆角、白字、图标行、
+/// 内缩发丝分隔线。各档带约大小与当前勾选，点选切换当前歌曲；
+/// 底部「切换音源」进音源优选整页（功能保留）。
 private struct QualityBubbleCard: View {
     let onSwitchSource: () -> Void
     @EnvironmentObject private var player: PlayerService
@@ -156,58 +157,95 @@ private struct QualityBubbleCard: View {
                                      : settings.wifiPlaybackQuality
     }
 
+    /// 按时长与各档典型码率估算大小（参考录屏：标准约 3.6 MB /
+    /// 高品质约 8.9 MB / Hi-Res 约 45.8 MB 的标法）。
+    private func sizeText(_ level: PlaybackQualityLevel) -> String {
+        let kbps: Double? = switch level {
+        case .standard: 128
+        case .higher: 192
+        case .exhigh: 320
+        case .lossless: 800
+        case .hires: 1600
+        case .master: 2800
+        case .highest: nil
+        }
+        guard let kbps, let duration = player.currentTrack?.duration, duration > 0 else {
+            return level.detail
+        }
+        let mb = kbps * duration / 8 / 1000
+        return mb >= 100 ? String(format: "约 %.0f MB", mb)
+                         : String(format: "约 %.1f MB", mb)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("音质")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 4)
-            ForEach(PlaybackQualityLevel.allCases) { level in
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(PlaybackQualityLevel.allCases.enumerated()), id: \.element.id) { index, level in
+                if index > 0 { separator }
                 Button {
                     dismiss()
                     Task { await player.switchAudioQuality(to: level.quality,
                                                             alwaysHighest: level == .highest) }
                 } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(level.title).font(.body)
-                            Text(level.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack(spacing: 14) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 17, weight: .regular))
+                            .frame(width: 24)
+                        Text(level.title)
+                            .font(.system(size: 17))
                         Spacer(minLength: 12)
+                        Text(sizeText(level))
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.55))
                         if level == activeLevel {
                             Image(systemName: "checkmark")
-                                .font(.body.weight(.semibold))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.accent)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .frame(height: 52)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(player.isSwitchingAudioQuality)
             }
-            Divider().padding(.horizontal, 12).padding(.vertical, 4)
+            separator
             Button(action: onSwitchSource) {
-                HStack(spacing: 8) {
-                    Label("切换音源", systemImage: "slider.horizontal.3")
+                HStack(spacing: 14) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 17, weight: .regular))
+                        .frame(width: 24)
+                    Text("切换音源")
+                        .font(.system(size: 17))
                     Spacer(minLength: 12)
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .frame(height: 56)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 6)
         }
-        .frame(width: 268)
-        .uaenaGlass(cornerRadius: 20)
+        .padding(.vertical, 8)
+        .frame(width: 292)
+        .background(.ultraThinMaterial.opacity(0.72),
+                    in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(.white.opacity(0.14))
+            .frame(height: 0.5)
+            .padding(.horizontal, 20)
     }
 }
 
@@ -219,7 +257,7 @@ private struct QualityBubblePresentation: ViewModifier {
         if #available(iOS 16.4, *) {
             content
                 .presentationCompactAdaptation(.popover)
-                .presentationBackground(.ultraThinMaterial.opacity(0.55))
+                .presentationBackground(.clear)
         } else {
             content
         }
