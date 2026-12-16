@@ -873,6 +873,7 @@ public struct IOSMainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var xiangshengPath: [Destination] = []
+    @State private var togetherPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
 
     public init() {}
@@ -900,7 +901,7 @@ public struct IOSMainWindow: View {
             .environmentObject(player)
             .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; xiangshengPath = []; iPadPath = []
+            homePath = []; searchPath = []; libraryPath = []; xiangshengPath = []; togetherPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -1201,6 +1202,11 @@ public struct IOSMainWindow: View {
                     }
                 }
             }
+            if settings.togetherEnabled && UaenaTogetherManager.shared.remoteEnabled {
+                Tab("一起听", systemImage: "person.2.wave.2.fill", value: .together) {
+                    tabStack(.together) { UaenaTogetherView() }
+                }
+            }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
             } label: {
@@ -1231,6 +1237,7 @@ public struct IOSMainWindow: View {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
                     page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
                     page(.xiangsheng, width: width) { tabStack(.xiangsheng) { UaenaXiangshengView() } }
+                    page(.together, width: width) { tabStack(.together) { UaenaTogetherView() } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1414,6 +1421,7 @@ public struct IOSMainWindow: View {
         case .home: homePath = []
         case .search: searchPath = []
         case .xiangsheng: xiangshengPath = []
+        case .together: togetherPath = []
         case .library: libraryPath = []
         }
     }
@@ -1472,6 +1480,7 @@ public struct IOSMainWindow: View {
         case .home: return $homePath
         case .search: return $searchPath
         case .xiangsheng: return $xiangshengPath
+        case .together: return $togetherPath
         case .library: return $libraryPath
         }
     }

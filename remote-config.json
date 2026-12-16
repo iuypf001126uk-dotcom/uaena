@@ -3,5 +3,9 @@
     "enabled": true,
     "forced": false,
     "minVersion": "0.5.16"
+  },
+  "together": {
+    "enabled": true,
+    "baseUrl": "https://i.zxcvbnm123.kdns.fr/together"
   }
 }

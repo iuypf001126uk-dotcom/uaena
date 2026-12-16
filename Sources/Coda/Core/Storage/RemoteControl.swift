@@ -10,17 +10,20 @@ public final class RemoteControl {
 
     struct Config: Decodable {
         var logUpload: LogUpload?
+        var together: Together?
         var commands: [Command] = []
+        struct Together: Decodable { var enabled: Bool?; var baseUrl: String? }
         struct LogUpload: Decodable { var enabled: Bool? }
         struct Command: Decodable {
             var id: String
             var action: String
             var expiresAt: String?
         }
-        enum CodingKeys: String, CodingKey { case logUpload, commands }
+        enum CodingKeys: String, CodingKey { case logUpload, together, commands }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             logUpload = try c.decodeIfPresent(LogUpload.self, forKey: .logUpload)
+            together = try c.decodeIfPresent(Together.self, forKey: .together)
             commands = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
         }
     }
@@ -54,6 +57,7 @@ public final class RemoteControl {
               let decoded = try? JSONDecoder().decode(Config.self, from: data)
         else { return }
         LogUploader.shared.remoteEnabled = decoded.logUpload?.enabled
+        UaenaTogetherManager.shared.applyRemoteConfig(enabled: decoded.together?.enabled, baseUrl: decoded.together?.baseUrl)
         await runCommands(decoded.commands)
     }
 

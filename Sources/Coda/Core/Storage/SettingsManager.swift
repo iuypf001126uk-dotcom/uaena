@@ -285,6 +285,7 @@ final class SettingsManager: ObservableObject {
         static let lockScreenCoverLyricsMigratedV2 = "settings.lockScreenCoverLyricsMigratedV2"
         static let safariCompactBottomBar = "settings.safariCompactBottomBar"
         static let mergeBottomBar = "settings.mergeBottomBar"
+        static let togetherEnabled = "settings.togetherEnabled"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
@@ -641,6 +642,14 @@ final class SettingsManager: ObservableObject {
     /// 听歌栏左右滑切歌。默认开。
     @Published var mergeBottomBar: Bool {
         didSet { UserDefaults.standard.set(mergeBottomBar, forKey: Keys.mergeBottomBar) }
+    }
+
+    /// 一起听插件开关：默认开，关掉底部「一起听」入口消失（远程也可关）。
+    @Published var togetherEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(togetherEnabled, forKey: Keys.togetherEnabled)
+            if !togetherEnabled { UaenaTogetherManager.shared.leaveRoom() }
+        }
     }
 
     @Published var dynamicIslandPullDownEnabled: Bool {
@@ -1066,6 +1075,7 @@ final class SettingsManager: ObservableObject {
         lockScreenLyricsMode = defaults.string(forKey: Keys.lockScreenLyricsMode).flatMap(CarBluetoothLyricsMode.init) ?? .artist
         safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
         mergeBottomBar = defaults.object(forKey: Keys.mergeBottomBar) as? Bool ?? true
+        togetherEnabled = defaults.object(forKey: Keys.togetherEnabled) as? Bool ?? true
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true
         #else

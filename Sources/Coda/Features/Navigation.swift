@@ -145,6 +145,7 @@ enum SidebarItem: Hashable {
     case fm
     case search
     case xiangsheng
+    case together
     case account
     case settings
     case likedSongs
@@ -185,6 +186,7 @@ enum Destination: Hashable {
     case neteasePodcast(NeteasePodcastRadio)
     case mergedCollection
     case xiangsheng
+    case together
 }
 
 extension Destination {
@@ -327,6 +329,8 @@ struct DestinationsModifier: ViewModifier {
             MergedCollectionDetailView()
         case .xiangsheng:
             UaenaXiangshengView()
+        case .together:
+            UaenaTogetherView()
         }
     }
 }

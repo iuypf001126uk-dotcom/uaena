@@ -74,8 +74,8 @@ struct MainWindow: View {
 #endif
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
-    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .xiangsheng: ActionRouter(), .library: ActionRouter()]
-    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .xiangsheng: TabVisibility(), .library: TabVisibility()]
+    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .xiangsheng: ActionRouter(), .together: ActionRouter(), .library: ActionRouter()]
+    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .xiangsheng: TabVisibility(), .together: TabVisibility(), .library: TabVisibility()]
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -126,6 +126,7 @@ struct MainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var xiangshengPath: [Destination] = []
+    @State private var togetherPath: [Destination] = []
     @State private var searchFocusRequested = false
     @State private var showLogin = false
     @State private var coverFlowAnimatesSlide = true
@@ -145,6 +146,7 @@ struct MainWindow: View {
         case .home: return $homePath
         case .search: return $searchPath
         case .xiangsheng: return $xiangshengPath
+        case .together: return $togetherPath
         case .library: return $libraryPath
         }
     }
@@ -521,6 +523,7 @@ struct MainWindow: View {
                     SearchView(query: "", focusRequested: $searchFocusRequested).id(accountSession.sessionRevision)
                 }
                 tabPage(.xiangsheng, width: size.width) { UaenaXiangshengView() }
+                tabPage(.together, width: size.width) { UaenaTogetherView() }
                 tabPage(.library, width: size.width) { LibraryView(showLogin: $showLogin) }
             }
             // iPad pages fill their window, which already hides a tab pushed
@@ -623,6 +626,7 @@ struct MainWindow: View {
         case .home: .home
         case .search: .search
         case .xiangsheng: .xiangsheng
+        case .together: .together
         case .library: .account
         }
         return NavigationStack(path: path) {
@@ -794,6 +798,7 @@ struct MainWindow: View {
         case .home: homePath = []
         case .search: searchPath = []
         case .xiangsheng: xiangshengPath = []
+        case .together: togetherPath = []
         case .library: libraryPath = []
         }
     }
@@ -854,6 +859,8 @@ struct MainWindow: View {
                 openShortcut(.tab(.search))
             case .xiangsheng:
                 openShortcut(.tab(.xiangsheng))
+            case .together:
+                openShortcut(.tab(.together))
             case .account:
                 openShortcut(.tab(.library))
             case .collections:
@@ -1271,6 +1278,8 @@ struct SidebarDestinationView: View {
                 .navigationTitle("设置")
         case .xiangsheng:
             UaenaXiangshengView()
+        case .together:
+            UaenaTogetherView()
         case .search:
             // 探索 (search plus the 精选 shelves) lives in the detail column on both Mac and iPad.
             SearchView(query: "", focusRequested: searchFocusRequested).id(account.sessionRevision)
