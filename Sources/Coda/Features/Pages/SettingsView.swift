@@ -385,9 +385,10 @@ private struct GeneralSettingsPage: View {
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     toggle("Safari 风格极简胶囊底栏", detail: "竖屏底栏收成小胶囊：左推荐、右音乐库，中间上划进探索，左右滑切歌；双指长按任意处打开快捷面板", isOn: $settings.safariCompactBottomBar)
                     toggle("底栏二合一", detail: "静止时听歌栏与导航栏两栏；上下滑动时听歌栏滑进导航栏合成为一个状态栏，保持 5 秒后展开回两栏；听歌栏左右滑切歌", isOn: $settings.mergeBottomBar)
-                    toggle("一起听", detail: "底部出现「一起听」入口：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；关掉入口消失", isOn: $settings.togetherEnabled)
                     toggle("灵动岛长按悬浮播控与歌词", detail: "长按屏幕顶部灵动岛区域，展开悬浮窗支持切歌、进度条与实时歌词", isOn: $settings.dynamicIslandPullDownEnabled)
                 }
+                toggle("一起听", detail: "开启后界面出现悬浮入口，点击打开悬浮窗：建房或输房间码和朋友听同一首歌，切歌暂停拖进度都同步；关掉悬浮入口消失", isOn: $settings.togetherEnabled)
+                toggle("相声", detail: "开启时底部导航/侧栏有「相声」（郭德纲、于谦）；关掉去掉相声项", isOn: $settings.xiangshengEnabled)
                 toggle("专属精选推荐小方块模式", detail: "将推荐大卡片收成紧凑小方块一目了然，长按卡片可拖动排序", isOn: $settings.compactFeaturedCards)
                 if !settings.featuredCardOrder.isEmpty {
                     Button("恢复专属精选推荐默认排序") {

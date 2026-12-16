@@ -232,8 +232,17 @@ struct MainWindow: View {
                 artworkStore.setArtworkNeeded(needsCurrentArtwork)
             }
             #endif
+            .onChange(of: settings.xiangshengVisible) { visible in
+                if !visible, selectedTab == .xiangsheng {
+                    selectedTab = .home
+                    pagerTab = .home
+                }
+            }
             .loginSheet(isPresented: $showLogin)
             .modifier(FirstLaunchOnboarding())
+            #if os(macOS)
+            .overlay { UaenaTogetherFloatingHost() }
+            #endif
             #if os(macOS)
             // iOS presents Now Playing exclusively in IOSMainWindow. Adding it
             // here as well leaves a second player visible behind a dragged cover.
@@ -522,8 +531,9 @@ struct MainWindow: View {
                 tabPage(.search, width: size.width) {
                     SearchView(query: "", focusRequested: $searchFocusRequested).id(accountSession.sessionRevision)
                 }
-                tabPage(.xiangsheng, width: size.width) { UaenaXiangshengView() }
-                tabPage(.together, width: size.width) { UaenaTogetherView() }
+                if settings.xiangshengVisible {
+                    tabPage(.xiangsheng, width: size.width) { UaenaXiangshengView() }
+                }
                 tabPage(.library, width: size.width) { LibraryView(showLogin: $showLogin) }
             }
             // iPad pages fill their window, which already hides a tab pushed

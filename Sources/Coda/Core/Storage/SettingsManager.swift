@@ -286,6 +286,7 @@ final class SettingsManager: ObservableObject {
         static let safariCompactBottomBar = "settings.safariCompactBottomBar"
         static let mergeBottomBar = "settings.mergeBottomBar"
         static let togetherEnabled = "settings.togetherEnabled"
+        static let xiangshengEnabled = "settings.xiangshengEnabled"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
@@ -644,13 +645,21 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(mergeBottomBar, forKey: Keys.mergeBottomBar) }
     }
 
-    /// 一起听插件开关：默认开，关掉底部「一起听」入口消失（远程也可关）。
+    /// 一起听插件开关：默认开，开启后界面出现悬浮入口（远程也可关）。
     @Published var togetherEnabled: Bool {
         didSet {
             UserDefaults.standard.set(togetherEnabled, forKey: Keys.togetherEnabled)
             if !togetherEnabled { UaenaTogetherManager.shared.leaveRoom() }
         }
     }
+
+    /// 相声插件开关：默认开，开启时底部导航/侧栏有「相声」，关掉去掉该项（远程也可关，不做悬浮窗）。
+    @Published var xiangshengEnabled: Bool {
+        didSet { UserDefaults.standard.set(xiangshengEnabled, forKey: Keys.xiangshengEnabled) }
+    }
+    /// 相声远程开关（remote-config xiangsheng.enabled，拉不到默认开不挡使用）。
+    @Published var xiangshengRemoteEnabled = true
+    var xiangshengVisible: Bool { xiangshengEnabled && xiangshengRemoteEnabled }
 
     @Published var dynamicIslandPullDownEnabled: Bool {
         didSet { UserDefaults.standard.set(dynamicIslandPullDownEnabled, forKey: Keys.dynamicIslandPullDownEnabled) }
@@ -1076,6 +1085,7 @@ final class SettingsManager: ObservableObject {
         safariCompactBottomBar = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
         mergeBottomBar = defaults.object(forKey: Keys.mergeBottomBar) as? Bool ?? true
         togetherEnabled = defaults.object(forKey: Keys.togetherEnabled) as? Bool ?? true
+        xiangshengEnabled = defaults.object(forKey: Keys.xiangshengEnabled) as? Bool ?? true
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true
         #else

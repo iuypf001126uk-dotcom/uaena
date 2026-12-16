@@ -7,6 +7,8 @@ import UIKit
 // 队列、搜索点歌。高透毛玻璃与现有风格一致；页面坏了不影响核心播放。
 
 struct UaenaTogetherView: View {
+    /// 悬浮窗内嵌时不显示页面标题、底部留白收小。
+    var embedded = false
     @ObservedObject private var manager = UaenaTogetherManager.shared
     @ObservedObject private var settings = SettingsManager.shared
     @EnvironmentObject private var player: PlayerService
@@ -48,10 +50,9 @@ struct UaenaTogetherView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 150)
+            .padding(.bottom, embedded ? 24 : 150)
         }
-        .appTabRootNavigationTitle("一起听")
-        .compatHiddenToolbarBackground()
+        .modifier(TogetherTitleModifier(embedded: embedded))
         #if os(iOS)
         .sheet(isPresented: $showShare) {
             if let text = manager.shareText {
@@ -449,3 +450,149 @@ private struct TogetherShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 #endif
+
+private struct TogetherTitleModifier: ViewModifier {
+    let embedded: Bool
+    func body(content: Content) -> some View {
+        if embedded {
+            content
+        } else {
+            content
+                .appTabRootNavigationTitle("一起听")
+                .compatHiddenToolbarBackground()
+        }
+    }
+}
+
+/// 一起听悬浮入口（插件开启后出现，底栏永不出现一起听）：
+/// 小胶囊可拖动、松手贴边，点击打开悬浮窗，所有功能在悬浮窗内操作。
+/// 开关关闭或远程关闭时入口消失（离房由设置/远程开关处理）。
+struct UaenaTogetherFloatingHost: View {
+    @ObservedObject private var manager = UaenaTogetherManager.shared
+    @ObservedObject private var settings = SettingsManager.shared
+    @State private var expanded = false
+    @State private var dragOffset: CGSize = .zero
+    @State private var settledOffset: CGSize = .zero
+
+    private var visible: Bool { settings.togetherEnabled && manager.remoteEnabled }
+
+    var body: some View {
+        GeometryReader { proxy in
+            if visible {
+                ZStack(alignment: .bottomTrailing) {
+                    if expanded {
+                        Color.black.opacity(0.28)
+                            .ignoresSafeArea()
+                            .onTapGesture { expanded = false }
+                            .transition(.opacity)
+                        panel(maxHeight: proxy.size.height * 0.78)
+                            .frame(maxWidth: min(proxy.size.width - 24, 560))
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 96)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        floatingButton
+                            .offset(x: settledOffset.width + dragOffset.width,
+                                    y: settledOffset.height + dragOffset.height)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 168)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
+                .onChange(of: visible) { isVisible in
+                    if !isVisible { expanded = false }
+                }
+            }
+        }
+        .allowsHitTesting(visible)
+    }
+
+    private var statusDotColor: Color {
+        switch manager.phase {
+        case .inRoom: return .green
+        case .connecting, .reconnecting: return .orange
+        case .idle: return .secondary
+        }
+    }
+
+    private var floatingButton: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "person.2.wave.2.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+            Text(manager.inRoom ? "一起听 \(manager.members.count)人" : "一起听")
+                .font(.system(size: 14, weight: .semibold))
+            if manager.phase == .reconnecting {
+                ProgressView().controlSize(.small)
+            } else if manager.inRoom {
+                Circle().fill(statusDotColor).frame(width: 8, height: 8)
+                if manager.roomState?.playing == true {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .compatGlass(interactive: true, in: Capsule())
+        .contentShape(Capsule())
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .onTapGesture { expanded = true }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { value in dragOffset = value.translation }
+                .onEnded { value in
+                    // 松手贴边：横向吸附左右边缘（offset 归零为右下默认位），
+                    // 纵向保留拖动位置并钳制，避免挡住底栏。
+                    let newY = min(max(settledOffset.height + value.translation.height, -420), 60)
+                    let snapRight = value.translation.width > -60
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        settledOffset = CGSize(width: snapRight ? 0 : -260, height: newY)
+                        dragOffset = .zero
+                    }
+                }
+        )
+        .accessibilityLabel("一起听悬浮入口")
+    }
+
+    private func panel(maxHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "person.2.wave.2.fill")
+                    .foregroundStyle(Theme.accent)
+                Text("一起听")
+                    .font(.headline)
+                if manager.phase == .reconnecting {
+                    ProgressView().controlSize(.small)
+                    Text("重连中…").font(.caption).foregroundStyle(.secondary)
+                } else if manager.inRoom {
+                    Circle().fill(statusDotColor).frame(width: 8, height: 8)
+                    Text("房间 \(manager.roomCode ?? "") · \(manager.members.count) 人")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    expanded = false
+                } label: {
+                    Image(systemName: "chevron.down.circle.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收起一起听悬浮窗")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            UaenaTogetherView(embedded: true)
+        }
+        .frame(maxHeight: maxHeight)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+}

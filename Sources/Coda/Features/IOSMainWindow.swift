@@ -954,6 +954,14 @@ public struct IOSMainWindow: View {
                         .zIndex(999)
                 }
             }
+            .overlay { UaenaTogetherFloatingHost() }
+            .onChange(of: settings.xiangshengVisible) { visible in
+                if !visible, selectedTab == .xiangsheng {
+                    selectedTab = .home
+                    nativeTab = .home
+                    pagerTab = .home
+                }
+            }
             .modifier(FirstLaunchOnboarding())
             .modifier(UaenaSplashOverlay())
             .modifier(PlayerChromeTopOverlay(toasts: toasts))
@@ -1189,22 +1197,19 @@ public struct IOSMainWindow: View {
             Tab("探索", systemImage: "safari", value: .search) {
                 tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
             }
-            Tab(value: .xiangsheng) {
-                tabStack(.xiangsheng) { UaenaXiangshengView() }
-            } label: {
-                Label {
-                    Text("相声")
-                } icon: {
-                    if let image = XiangshengDeIconImage.platformImage {
-                        Image(uiImage: image).renderingMode(.template)
-                    } else {
-                        Image(systemName: "theatermasks")
+            if settings.xiangshengVisible {
+                Tab(value: .xiangsheng) {
+                    tabStack(.xiangsheng) { UaenaXiangshengView() }
+                } label: {
+                    Label {
+                        Text("相声")
+                    } icon: {
+                        if let image = XiangshengDeIconImage.platformImage {
+                            Image(uiImage: image).renderingMode(.template)
+                        } else {
+                            Image(systemName: "theatermasks")
+                        }
                     }
-                }
-            }
-            if settings.togetherEnabled && UaenaTogetherManager.shared.remoteEnabled {
-                Tab("一起听", systemImage: "person.2.wave.2.fill", value: .together) {
-                    tabStack(.together) { UaenaTogetherView() }
                 }
             }
             Tab(value: .library) {
@@ -1236,8 +1241,9 @@ public struct IOSMainWindow: View {
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
                     page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
-                    page(.xiangsheng, width: width) { tabStack(.xiangsheng) { UaenaXiangshengView() } }
-                    page(.together, width: width) { tabStack(.together) { UaenaTogetherView() } }
+                    if settings.xiangshengVisible {
+                        page(.xiangsheng, width: width) { tabStack(.xiangsheng) { UaenaXiangshengView() } }
+                    }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }

@@ -1,5 +1,8 @@
 import Combine
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 // Uaena 独有功能：一起听（插件模式，可开关、可远程关）。
 // 中继协议见 ~/workspace/uaena-together-relay/PROTOCOL.md：只同步歌曲标识
@@ -149,9 +152,43 @@ final class UaenaTogetherManager: ObservableObject {
     private var lastBroadcastPlaying: Bool?
     private var driftCheckTask: Task<Void, Never>?
     private var wantConnected = false
+    /// 重连状态机：同一时刻只有一个重连任务，次数只在进房成功后清零，
+    /// 失败不再重置计数（146 的 bug：每次失败都重启任务，永远是第 1 次）。
+    private var reconnectAttempt = 0
+    private var socketGeneration = 0
+    private var failedGeneration = -1
+    private var sendFailureLoggedGeneration = -1
+    private var lastMessageAt = Date.distantPast
 
     private init() {
         observeLocalPlayer()
+        observeForeground()
+    }
+
+    /// 回前台探活：iOS 后台会杀掉 WebSocket（146 真机：后台 32 秒回前台
+    /// 连接已 abort）。发 ping，2.5 秒没收到任何消息就主动重连同一房间。
+    private func observeForeground() {
+        #if os(iOS)
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.probeConnectionOnForeground() }
+            }
+            .store(in: &cancellables)
+        #endif
+    }
+
+    private func probeConnectionOnForeground() {
+        guard wantConnected, phase == .inRoom else { return }
+        let probeStart = Date()
+        sendPing()
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, self.wantConnected, self.phase == .inRoom,
+                  self.lastMessageAt < probeStart else { return }
+            RunLog.warning(.app, "一起听回前台探活无响应，主动重连")
+            self.socket?.cancel(with: .goingAway, reason: nil)
+            self.scheduleReconnect()
+        }
     }
 
     // MARK: 远程配置
@@ -209,8 +246,16 @@ final class UaenaTogetherManager: ObservableObject {
 
     func leaveRoom(reason: String? = nil) {
         wantConnected = false
-        send(["type": "leave"])
-        teardownSocket()
+        // 先把 leave 发出去再断开：服务端收到主动 leave 才立即解散房间，
+        // 非主动断线则保留房间 30 分钟供重连。立即 cancel 会把 leave 吞掉。
+        if let socket {
+            send(["type": "leave"])
+            Task { [socket] in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                socket.cancel(with: .goingAway, reason: nil)
+            }
+        }
+        teardownSocket(cancelSocket: false)
         phase = .idle
         roomCode = nil
         members = []
@@ -243,39 +288,54 @@ final class UaenaTogetherManager: ObservableObject {
         }
         let task = URLSession.shared.webSocketTask(with: url)
         socket = task
+        socketGeneration += 1
         task.resume()
         receiveTask?.cancel()
         receiveTask = Task { [weak self] in await self?.receiveLoop(task: task) }
-        startHeartbeat()
-        startDriftCheck()
+        // 心跳/漂移检查等 welcome 到达再启动，避免握手失败时 ping 刷屏发送失败。
     }
 
-    private func teardownSocket() {
+    private func teardownSocket(cancelSocket: Bool = true) {
         receiveTask?.cancel(); receiveTask = nil
         heartbeatTask?.cancel(); heartbeatTask = nil
         reconnectTask?.cancel(); reconnectTask = nil
+        reconnectAttempt = 0
         driftCheckTask?.cancel(); driftCheckTask = nil
-        socket?.cancel(with: .goingAway, reason: nil)
+        if cancelSocket { socket?.cancel(with: .goingAway, reason: nil) }
         socket = nil
     }
 
     private func scheduleReconnect() {
         guard wantConnected, let code = roomCode, phase != .idle else { return }
+        // 已有重连任务在跑就不再重启：146 每次失败都取消旧任务重开，
+        // 次数永远显示第 1 次且无限循环。
+        guard reconnectTask == nil else { return }
         phase = .reconnecting
         statusText = "连接断了，正在重连…"
-        reconnectTask?.cancel()
         reconnectTask = Task { [weak self] in
-            for attempt in 1...8 {
-                try? await Task.sleep(nanoseconds: UInt64(min(attempt, 5)) * 1_500_000_000)
-                guard !Task.isCancelled, let self, self.wantConnected else { return }
+            while let self, self.wantConnected, self.reconnectAttempt < 10 {
+                self.reconnectAttempt += 1
+                let attempt = self.reconnectAttempt
+                let backoff = min(Double(attempt), 5.0) * 1.2
+                try? await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+                guard !Task.isCancelled, self.wantConnected else { return }
                 RunLog.info(.app, "一起听重连第 \(attempt) 次（房间 \(code)）")
+                self.statusText = "连接断了，正在重连（第 \(attempt) 次）…"
+                let generationBefore = self.socketGeneration
                 self.connect(code: code)
-                // 给这次连接一点时间拿到 welcome；拿到后 phase 变 inRoom 并停掉本任务。
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                // 等 welcome（phase 变 inRoom 并清掉本任务）或这次连接失败，
+                // 最多等 6 秒；失败由本循环继续下一次，不另起任务。
+                for _ in 0..<24 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if Task.isCancelled || !self.wantConnected { return }
+                    if self.phase == .inRoom { return }
+                    if self.failedGeneration > generationBefore { break }
+                }
                 if self.phase == .inRoom { return }
                 self.socket?.cancel(with: .goingAway, reason: nil)
             }
             guard let self, self.wantConnected else { return }
+            self.reconnectTask = nil
             self.leaveRoom(reason: "重连不上，房间可能已解散，重新建房或加入")
         }
     }
@@ -298,6 +358,7 @@ final class UaenaTogetherManager: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled, socket === task else { return }
+                failedGeneration = socketGeneration
                 RunLog.warning(.app, "一起听连接断开：\(error.localizedDescription)")
                 if phase == .connecting {
                     phase = .idle
@@ -305,6 +366,8 @@ final class UaenaTogetherManager: ObservableObject {
                     statusText = "加入失败，房间不存在或已满，检查房间码"
                     wantConnected = false
                     teardownSocket()
+                } else if phase == .reconnecting {
+                    // 重连循环自己继续下一次，不在这里另起任务重置计数。
                 } else if wantConnected {
                     scheduleReconnect()
                 }
@@ -314,11 +377,18 @@ final class UaenaTogetherManager: ObservableObject {
     }
 
     private func send(_ object: [String: Any]) {
+        // 重连期间控制消息直接丢弃（重连成功后 welcome 全量状态对齐），
+        // 避免对死连接反复发送刷屏；leave 例外。
+        if phase == .reconnecting, (object["type"] as? String) != "leave" { return }
         guard let socket,
               let data = try? JSONSerialization.data(withJSONObject: object),
               let text = String(data: data, encoding: .utf8) else { return }
-        socket.send(.string(text)) { error in
-            if let error {
+        let generation = socketGeneration
+        socket.send(.string(text)) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.sendFailureLoggedGeneration != generation else { return }
+                self.sendFailureLoggedGeneration = generation
                 RunLog.warning(.app, "一起听发送失败：\(error.localizedDescription)")
             }
         }
@@ -355,6 +425,7 @@ final class UaenaTogetherManager: ObservableObject {
     // MARK: 消息处理
 
     private func handle(_ envelope: TogetherEnvelope) {
+        lastMessageAt = Date()
         switch envelope.type {
         case "welcome":
             myId = envelope.you?.id
@@ -363,6 +434,10 @@ final class UaenaTogetherManager: ObservableObject {
             roomCode = envelope.room ?? roomCode
             phase = .inRoom
             reconnectTask?.cancel()
+            reconnectTask = nil
+            reconnectAttempt = 0
+            startHeartbeat()
+            startDriftCheck()
             statusText = isHost ? "房间已建好，把房间码发给对方" : "已加入房间，一起听"
             bestRoundTripMs = .greatestFiniteMagnitude
             RunLog.info(.app, "一起听进房 \(roomCode ?? "?")，成员 \(members.count)，房主=\(isHost)")
@@ -615,7 +690,7 @@ final class UaenaTogetherManager: ObservableObject {
 
     var shareText: String? {
         guard let roomCode else { return nil }
-        return "来 Uaena Music 一起听，房间码 \(roomCode)（打开 App 底部「一起听」输入房间码加入）"
+        return "来 Uaena Music 一起听，房间码 \(roomCode)（打开 App 点悬浮「一起听」输入房间码加入）"
     }
 
     private static func cleanNickname(_ raw: String) -> String {

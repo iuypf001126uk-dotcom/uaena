@@ -7,15 +7,14 @@ enum IOSTab: Hashable {
 
 extension IOSTab {
     /// Bottom navigation order shared by iPhone and compact windows.
-    /// 一起听插件开关（本地默认开）与远程开关都开时才出现入口，关掉即消失。
+    /// 一起听是悬浮入口，永不进底栏；相声插件开启时四项，关闭时三项。
     @MainActor static var barItems: [GlassTabBar.Item] {
         var items: [GlassTabBar.Item] = [
             .init(tab: .home, title: "推荐", icon: "house"),
             .init(tab: .search, title: "探索", icon: "safari"),
-            .init(tab: .xiangsheng, title: "相声", icon: NavigationSymbol.xiangsheng),
         ]
-        if SettingsManager.shared.togetherEnabled && UaenaTogetherManager.shared.remoteEnabled {
-            items.append(.init(tab: .together, title: "一起听", icon: "person.2.wave.2.fill"))
+        if SettingsManager.shared.xiangshengVisible {
+            items.append(.init(tab: .xiangsheng, title: "相声", icon: NavigationSymbol.xiangsheng))
         }
         items.append(.init(tab: .library, title: "音乐库", icon: NavigationSymbol.library))
         return items

@@ -77,6 +77,11 @@ final class CustomSourceStore: ObservableObject {
     private var runtimes: [String: LXScriptRuntime] = [:]
     /// Finishes only once the runtime is registered, so every waiter can use it.
     private var loading: [String: (token: UUID, task: Task<LXScriptRuntime.Capabilities, Error>)] = [:]
+    /// 加载失败冷却（日志审查：聚合API CF 初始化超时反复重试）：失败后
+    /// 10 分钟内快速失败跳过该源，不再每次播放都等 12 秒初始化；
+    /// 手动停用/重新启用（unload）清除冷却。
+    private var loadFailureCooldownUntil: [String: Date] = [:]
+    private static let loadFailureCooldown: TimeInterval = 10 * 60
     private let fileURL: URL
 
     nonisolated static var bundledStudioSourcesURL: URL? {
@@ -380,6 +385,9 @@ final class CustomSourceStore: ObservableObject {
         if let pending = loading[id] { return try await pending.task.value }
         guard let source = sources.first(where: { $0.id == id }) else { throw LXScriptRuntime.RuntimeError.notLoaded }
         if runtimes[id] != nil { return source.capabilities ?? [:] }
+        if let until = loadFailureCooldownUntil[id], until > Date() {
+            throw LXScriptRuntime.RuntimeError.initTimedOut
+        }
 
         let runtime = LXScriptRuntime(name: source.name)
         runtime.onUpdateNotice = { [weak self] notice in
@@ -421,6 +429,7 @@ final class CustomSourceStore: ObservableObject {
             if loading[id]?.token == token {
                 loading[id] = nil
                 statuses[id] = .failed(error.localizedDescription)
+                loadFailureCooldownUntil[id] = Date().addingTimeInterval(Self.loadFailureCooldown)
             }
             Self.log.error("load script=\(source.name, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
             RunLog.error(.source, "音源 \(source.name) 加载失败：\(RunLog.describe(error))")
@@ -434,6 +443,7 @@ final class CustomSourceStore: ObservableObject {
         loading[id]?.task.cancel()
         loading[id] = nil
         runtimes.removeValue(forKey: id)?.close()
+        loadFailureCooldownUntil[id] = nil
         statuses[id] = .idle
         updateNotices[id] = nil
     }
