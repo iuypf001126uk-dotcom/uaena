@@ -383,18 +383,20 @@ final class CustomSourceStore: ObservableObject {
 
     /// Loads every enabled script so the settings page can show what each offers.
     func loadEnabled() async {
-        // 159 分批限并发（每批 4 个）：启动预热时 20 个 JS 音源一起
-        // 加载会把 iPad 主线程/CPU 顶满，反而拖慢首页与首播。
+        // 159 分批限并发、160 再放缓（每批 2 个、批间歇 300ms）：
+        // 启动预热时 20 个 JS 音源一起加载会顶主线程，159 真机回
+        // 前台出现 688ms 主线程卡顿，疑与预热批次恢复叠加有关。
         let pending = enabledSources.filter {
             runtimes[$0.id] == nil && loading[$0.id] == nil
         }
-        for batchStart in stride(from: 0, to: pending.count, by: 4) {
-            let batch = Array(pending[batchStart..<min(batchStart + 4, pending.count)])
+        for batchStart in stride(from: 0, to: pending.count, by: 2) {
+            let batch = Array(pending[batchStart..<min(batchStart + 2, pending.count)])
             await withTaskGroup(of: Void.self) { group in
                 for source in batch {
                     group.addTask { _ = try? await self.capabilities(of: source.id) }
                 }
             }
+            try? await Task.sleep(nanoseconds: 300_000_000)
         }
     }
 

@@ -30,6 +30,14 @@ struct QupuCalibration: Codable, Hashable {
     var isDefault: Bool { offset == 0 && speed == 1 }
 }
 
+/// 锚点数据格式（160 定版，调研先例 ChordPro time tags 的结构化版）：
+/// 将来扒谱版下发可直接带 anchors，source 区分来源。
+struct QupuAnchorPoint: Codable, Hashable {
+    var barIndex: Int
+    var time: Double
+    var source: String  // lyric / manual / generated
+}
+
 enum QupuAnchorMode: Equatable {
     /// 同步歌词片段锚定，附锚点数。
     case lyricAnchored(Int)
@@ -98,7 +106,8 @@ enum QupuAnchorEngine {
     /// - duration: 整首时长（真播放）或预览时长。
     static func build(units: [Unit],
                       syncedLines: [(time: Double, text: String)],
-                      duration: Double) -> QupuAnchorMap {
+                      duration: Double,
+                      manualAnchors: [QupuAnchorPoint] = []) -> QupuAnchorMap {
         let total = Double(max(units.count, 1))
         let safeDuration = max(duration, 1)
         let fragments = lyricFragments(units: units)
@@ -106,24 +115,50 @@ enum QupuAnchorEngine {
             .filter { $0.time >= 0 && $0.time < safeDuration && !$0.text.isEmpty }
             .sorted { $0.time < $1.time }
 
-        // 1) 片段文本匹配锚定（按顺序匹配，副歌重复片段依次往后找）。
+        // 1) 片段文本匹配锚定：DP 单调序列对齐（调研定版，借
+        // practicekit 和弦时间轴+LRC 吸附思路自研，不抄代码）。
+        // 保序对齐使重复副歌靠顺序区分，匹配不上跳过不瞎猜。
         var anchors: [(time: Double, position: Double)] = []
-        var searchFrom = 0
-        for fragment in fragments {
-            var best: (index: Int, score: Double)?
-            for index in searchFrom..<usableSynced.count {
-                let score = matchScore(fragment: fragment.text,
-                                       line: usableSynced[index].text)
-                if score >= 0.5, best == nil || score > best!.score {
-                    best = (index, score)
-                    if score >= 0.95 { break }
+        if !fragments.isEmpty, !usableSynced.isEmpty {
+            let scores: [[Double]] = fragments.map { fragment in
+                usableSynced.map { matchScore(fragment: fragment.text, line: $0.text) }
+            }
+            // dp[i][j] = 前 i 个片段与前 j 行同步歌词的最优总分。
+            var dp = [[Double]](repeating: [Double](repeating: 0,
+                                count: usableSynced.count + 1),
+                                count: fragments.count + 1)
+            for i in 1...fragments.count {
+                for j in 1...usableSynced.count {
+                    var best = max(dp[i - 1][j], dp[i][j - 1])
+                    if scores[i - 1][j - 1] >= 0.5 {
+                        best = max(best, dp[i - 1][j - 1] + scores[i - 1][j - 1])
+                    }
+                    dp[i][j] = best
                 }
             }
-            if let best {
-                anchors.append((usableSynced[best.index].time, Double(fragment.unit)))
-                searchFrom = best.index + 1
+            var i = fragments.count
+            var j = usableSynced.count
+            var matched: [(time: Double, position: Double)] = []
+            while i > 0, j > 0 {
+                if scores[i - 1][j - 1] >= 0.5,
+                   abs(dp[i][j] - (dp[i - 1][j - 1] + scores[i - 1][j - 1])) < 0.0001 {
+                    matched.append((usableSynced[j - 1].time,
+                                    Double(fragments[i - 1].unit)))
+                    i -= 1; j -= 1
+                } else if dp[i - 1][j] >= dp[i][j - 1] {
+                    i -= 1
+                } else {
+                    j -= 1
+                }
             }
+            anchors = matched.reversed()
         }
+        // 手动锚点优先级最高：同位置覆盖歌词锚点。
+        for manual in manualAnchors where manual.time >= 0 && manual.time < safeDuration {
+            anchors.removeAll { abs($0.position - Double(manual.barIndex)) < 0.5 }
+            anchors.append((manual.time, Double(manual.barIndex)))
+        }
+        anchors.sort { $0.time < $1.time }
         if !anchors.isEmpty {
             var points: [(time: Double, position: Double)] = [(0, 0)]
             for anchor in anchors where anchor.time > points.last!.time

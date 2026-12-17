@@ -65,6 +65,8 @@ final class QupuStore: ObservableObject {
     @Published private(set) var requestRecords: [QupuRequestRecord] = []
     /// 每首对齐校准（160 偏移/速度微调，本地记住）。
     @Published private(set) var calibrations: [String: QupuCalibration] = [:]
+    /// 手动锚点（160 点行重锚，优先级最高，远程更新不冲掉）。
+    @Published private(set) var manualAnchors: [String: [QupuAnchorPoint]] = [:]
 
     private var scoreCache: [String: QupuScore] = [:]
     private var loadedOnce = false
@@ -80,6 +82,7 @@ final class QupuStore: ObservableObject {
         static let transcribedNames = "uaena.qupu.transcribedNames"
         static let requestsData = "uaena.qupu.requestsData"
         static let calibrations = "uaena.qupu.calibrations"
+        static let manualAnchors = "uaena.qupu.manualAnchors"
     }
 
     private init() {
@@ -105,7 +108,21 @@ final class QupuStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([String: QupuCalibration].self, from: data) {
             calibrations = decoded
         }
+        if let data = defaults.data(forKey: Keys.manualAnchors),
+           let decoded = try? JSONDecoder().decode([String: [QupuAnchorPoint]].self, from: data) {
+            manualAnchors = decoded
+        }
         songs = Self.readCachedIndex() ?? QupuSeedData.index
+    }
+
+    func addManualAnchor(songID: String, barIndex: Int, time: Double) {
+        var list = manualAnchors[songID] ?? []
+        list.removeAll { $0.barIndex == barIndex }
+        list.append(QupuAnchorPoint(barIndex: barIndex, time: time, source: "manual"))
+        manualAnchors[songID] = list.sorted { $0.time < $1.time }
+        if let data = try? JSONEncoder().encode(manualAnchors) {
+            UserDefaults.standard.set(data, forKey: Keys.manualAnchors)
+        }
     }
 
     func calibration(songID: String) -> QupuCalibration {

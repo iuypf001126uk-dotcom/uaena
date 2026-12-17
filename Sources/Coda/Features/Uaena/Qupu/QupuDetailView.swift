@@ -640,16 +640,15 @@ struct QupuDetailView: View {
             Text("对齐").font(.caption).foregroundStyle(.secondary)
             chip("谱快了", selected: false) {
                 var value = calibration
-                value.offset += 1
+                value.offset += 0.1
                 store.setCalibration(songID: entry.id, value)
             }
             chip("谱慢了", selected: false) {
                 var value = calibration
-                value.offset -= 1
+                value.offset -= 0.1
                 store.setCalibration(songID: entry.id, value)
             }
-            Text(calibration.offset == 0 ? "偏移 0s"
-                 : "偏移 \(calibration.offset > 0 ? "+" : "")\(Int(calibration.offset))s")
+            Text(String(format: "偏移 %+.1fs", calibration.offset))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             chip("速度-", selected: false) {
@@ -664,6 +663,12 @@ struct QupuDetailView: View {
                 var value = calibration
                 value.speed += 0.02
                 store.setCalibration(songID: entry.id, value)
+            }
+            if isFollowing, let bar = currentBarIndex {
+                chip("现在唱到这行", selected: false) {
+                    store.addManualAnchor(songID: entry.id, barIndex: bar,
+                                          time: timelinePosition)
+                }
             }
             if !calibration.isDefault {
                 chip("重置", selected: false) {
@@ -733,6 +738,7 @@ struct QupuDetailView: View {
         let syncedCount = isCurrentSong ? (player.lyrics?.synchronizedLines.count ?? 0) : 0
         return "\(bars.count)|\(score?.lines.count ?? 0)|\(syncedCount)"
             + "|\(Int(timelineDuration))|\(selectedVersion?.id ?? "")|\(isCurrentSong)"
+            + "|\(store.manualAnchors[entry.id]?.count ?? 0)"
     }
 
     private func rebuildAnchors() {
@@ -745,7 +751,8 @@ struct QupuDetailView: View {
                     QupuAnchorEngine.Unit(lyric: $0.lyric, section: $0.section,
                                           beats: $0.beats)
                 },
-                syncedLines: synced, duration: timelineDuration)
+                syncedLines: synced, duration: timelineDuration,
+                manualAnchors: store.manualAnchors[entry.id] ?? [])
         }
         if let score, !score.lines.isEmpty {
             lineAnchor = QupuAnchorEngine.build(
