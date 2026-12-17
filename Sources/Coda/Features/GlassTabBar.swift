@@ -406,13 +406,23 @@ enum LandscapeShortcut: Hashable {
     case tab(IOSTab)
     case library(Destination)
 
-    static let leading: [LandscapeShortcut] = [.tab(.home), .tab(.search), .tab(.library)]
+    /// 159：横屏/iPad 宽屏底栏与竖屏一致拼插件入口——原先写死
+    /// 主页/探索/音乐库，相声/曲谱开关开着也不出现（iPad 真机反馈）。
+    @MainActor static var leading: [LandscapeShortcut] {
+        var items: [LandscapeShortcut] = [.tab(.home), .tab(.search)]
+        if SettingsManager.shared.xiangshengVisible { items.append(.tab(.xiangsheng)) }
+        if SettingsManager.shared.qupuVisible { items.append(.tab(.qupu)) }
+        items.append(.tab(.library))
+        return items
+    }
     static let trailing: [LandscapeShortcut] = [.library(.cloud), .library(.recents), .library(.downloaded), .library(.collections)]
 
     var icon: String {
         switch self {
         case .tab(.home): return "house"
         case .tab(.search): return "safari"
+        case .tab(.xiangsheng): return NavigationSymbol.xiangsheng
+        case .tab(.qupu): return "music.note.list"
         case .tab(.library): return NavigationSymbol.library
         case .library(.cloud): return "icloud"
         case .library(.recents): return "clock"
@@ -425,6 +435,8 @@ enum LandscapeShortcut: Hashable {
         switch self {
         case .tab(.home): return String(localized: "推荐")
         case .tab(.search): return String(localized: "探索")
+        case .tab(.xiangsheng): return String(localized: "相声")
+        case .tab(.qupu): return String(localized: "曲谱")
         case .tab(.library): return String(localized: "音乐库")
         case .library(.cloud): return String(localized: "云盘")
         case .library(.recents): return String(localized: "最近")
@@ -457,12 +469,14 @@ struct LandscapeChromeBar: View {
     private static let spacing: CGFloat = 10
     /// The share of the bar's width the two capsules take; the mini player has the rest.
     private static let shortcutShare: CGFloat = 0.58
-    private static let shortcutCount = LandscapeShortcut.leading.count + LandscapeShortcut.trailing.count
+    @MainActor private static var shortcutCount: Int {
+        LandscapeShortcut.leading.count + LandscapeShortcut.trailing.count
+    }
 
     /// One shortcut's width, grown with the screen: about 48pt on an iPhone SE,
     /// 60pt on a 6.3" Pro and 67pt on a Pro Max. Adaptive wide mode keeps side
     /// capsules slightly slimmer so the center Apple Music player pill has room.
-    static func cellWidth(forBarWidth width: CGFloat, adaptivePlayer: Bool = false) -> CGFloat {
+    @MainActor static func cellWidth(forBarWidth width: CGFloat, adaptivePlayer: Bool = false) -> CGFloat {
         let available = width - spacing * 2
         let insets = LandscapeShortcutGroup.innerInset * 4
         let share: CGFloat = adaptivePlayer ? 0.46 : shortcutShare
@@ -497,6 +511,7 @@ struct LandscapeChromeBar: View {
     @State private var leadingGlassScheme: ColorScheme?
     @State private var trailingGlassScheme: ColorScheme?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var settings = SettingsManager.shared
 
     private var shown: LandscapeShortcut? { chosen ?? current }
     private var resolvedSideInset: CGFloat { horizontalInset ?? Self.sideInset }

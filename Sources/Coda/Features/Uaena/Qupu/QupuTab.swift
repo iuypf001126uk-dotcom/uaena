@@ -111,6 +111,29 @@ enum QupuTabGenerator {
             currentSection = section
         }
 
+        // 159 歌词对齐：一句歌词原先整句挤在第一个和弦小节、溢出到
+        // 后面小节与下一行，看着歌词和和弦对不上。把歌词按字数均分到
+        // 本句后续的空歌词小节，每小节只唱自己那截，与和弦逐小节对应。
+        var index = 0
+        while index < result.count {
+            if result[index].lyric.isEmpty { index += 1; continue }
+            var end = index + 1
+            while end < result.count, result[end].lyric.isEmpty,
+                  result[end].section == nil { end += 1 }
+            let group = end - index
+            let chars = Array(result[index].lyric.filter { $0 != " " })
+            if group > 1, chars.count > group {
+                let per = Int(ceil(Double(chars.count) / Double(group)))
+                for offset in 0..<group {
+                    let start = offset * per
+                    guard start < chars.count else { result[index + offset].lyric = ""; continue }
+                    result[index + offset].lyric =
+                        String(chars[start..<min(start + per, chars.count)])
+                }
+            }
+            index = end
+        }
+
         // 尾奏：末和弦分解收尾。
         barID += 1
         result.append(makeBar(id: barID, section: "尾奏", chord: lastChord, beats: 4,
@@ -224,6 +247,8 @@ struct QupuTabScoreView: View {
     var cursorFraction: Double = 0
     /// 每行小节数：手机 2、iPad 宽屏 3（158 两端适配，不只拉宽）。
     var perRow: Int = 2
+    /// 159 自适应行高：横屏矮屏压缩，竖屏保持。
+    var rowHeight: CGFloat = 240
     var onTapChord: (String) -> Void = { _ in }
 
     static let rowHeight: CGFloat = 240
@@ -247,6 +272,7 @@ struct QupuTabScoreView: View {
                         width: proxy.size.width,
                         currentBar: rowHasCurrent ? currentBar : nil,
                         cursorFraction: rowHasCurrent ? cursorFraction : 0,
+                        rowHeight: rowHeight,
                         beatsBefore: rowStart > 0 ? bars[rowStart - 1].beats : nil,
                         onTapChord: onTapChord)
                         .equatable()
@@ -255,7 +281,7 @@ struct QupuTabScoreView: View {
             }
         }
         .frame(height: CGFloat((bars.count + perRow - 1) / perRow)
-               * (Self.rowHeight + Self.rowSpacing) + 8)
+               * (rowHeight + Self.rowSpacing) + 8)
     }
 }
 
@@ -267,6 +293,7 @@ struct QupuTabRowView: View, Equatable {
     let width: CGFloat
     let currentBar: Int?
     let cursorFraction: Double
+    var rowHeight: CGFloat = 240
     let beatsBefore: Int?
     var onTapChord: (String) -> Void = { _ in }
     @Environment(\.colorScheme) private var colorScheme
@@ -277,6 +304,7 @@ struct QupuTabRowView: View, Equatable {
             && lhs.perRow == rhs.perRow && lhs.width == rhs.width
             && lhs.currentBar == rhs.currentBar
             && lhs.cursorFraction == rhs.cursorFraction
+            && lhs.rowHeight == rhs.rowHeight
             && lhs.beatsBefore == rhs.beatsBefore
     }
 
@@ -299,18 +327,19 @@ struct QupuTabRowView: View, Equatable {
                 Spacer(minLength: 0)
             }
         }
-        .frame(width: width, height: QupuTabScoreView.rowHeight)
+        .frame(width: width, height: rowHeight)
         .qupuScoreSurface()
     }
 
     private func drawRow(context: GraphicsContext, size: CGSize,
                          rowBars: [QupuTabBar], rowStart: Int, barWidth: CGFloat) {
-        let staffTop: CGFloat = 84
-        let stringGap: CGFloat = 11
+        let scaleY = size.height / 240
+        let staffTop: CGFloat = 84 * scaleY
+        let stringGap: CGFloat = 11 * scaleY
         let staffBottom = staffTop + stringGap * 5
-        let beamY = staffBottom + 26
-        let jianpuY = beamY + 32
-        let lyricY = jianpuY + 27
+        let beamY = staffBottom + 26 * scaleY
+        let jianpuY = beamY + 32 * scaleY
+        let lyricY = jianpuY + 27 * scaleY
         let lineColor = ink.opacity(0.75)
         let accent = Color(red: 0.92, green: 0.36, blue: 0.36)
 
@@ -322,11 +351,13 @@ struct QupuTabRowView: View, Equatable {
             if isCurrent {
                 // 158 轻量指示：淡底纹+左侧强调竖条+红色游标，
                 // 不要实心大色块盖指法图/谱线（用户不要一块一块）。
-                context.fill(Path(CGRect(x: x0 + 2, y: 4, width: barWidth - 4,
-                                         height: QupuTabScoreView.rowHeight - 8)),
-                             with: .color(Theme.accent.opacity(0.10)))
-                context.fill(Path(CGRect(x: x0 + 2, y: 4, width: 3,
-                                         height: QupuTabScoreView.rowHeight - 8)),
+                // 159 收窄：只在六线到歌词这一带淡底纹，不整行一大块。
+                context.fill(Path(CGRect(x: x0 + 2, y: staffTop - 10 * scaleY,
+                                         width: barWidth - 4,
+                                         height: lyricY - staffTop + 24 * scaleY)),
+                             with: .color(Theme.accent.opacity(0.06)))
+                context.fill(Path(CGRect(x: x0 + 2, y: staffTop - 10 * scaleY, width: 3,
+                                         height: lyricY - staffTop + 24 * scaleY)),
                              with: .color(Theme.accent.opacity(0.85)))
             }
             // 段落标签
@@ -457,8 +488,11 @@ struct QupuTabRowView: View, Equatable {
             }
             // 歌词对齐行
             if !bar.lyric.isEmpty {
-                context.draw(Text(bar.lyric).font(.system(size: 13))
-                    .foregroundColor(ink.opacity(0.9)),
+                let maxChars = max(2, Int((barWidth - 16) / 13))
+                let text = String(bar.lyric.prefix(maxChars))
+                context.draw(Text(text).font(.system(size: 13,
+                                                     weight: isCurrent ? .bold : .regular))
+                    .foregroundColor(isCurrent ? Theme.accent : ink.opacity(0.9)),
                              at: CGPoint(x: x0 + 10, y: lyricY), anchor: .leading)
             }
 
@@ -466,12 +500,12 @@ struct QupuTabRowView: View, Equatable {
             if isCurrent {
                 let cursorX = x0 + 26 + CGFloat(min(max(cursorFraction, 0), 1)) * (barWidth - 40)
                 var cursor = Path()
-                cursor.move(to: CGPoint(x: cursorX, y: 20))
+                cursor.move(to: CGPoint(x: cursorX, y: staffTop - 14 * scaleY))
                 cursor.addLine(to: CGPoint(x: cursorX, y: lyricY + 12))
                 context.stroke(cursor, with: .color(accent), lineWidth: 2)
                 var tick = Path()
-                tick.move(to: CGPoint(x: cursorX - 6, y: 20))
-                tick.addLine(to: CGPoint(x: cursorX + 6, y: 20))
+                tick.move(to: CGPoint(x: cursorX - 6, y: staffTop - 14 * scaleY))
+                tick.addLine(to: CGPoint(x: cursorX + 6, y: staffTop - 14 * scaleY))
                 context.stroke(tick, with: .color(accent), lineWidth: 3)
             }
         }

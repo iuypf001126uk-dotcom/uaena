@@ -929,6 +929,12 @@ public struct IOSMainWindow: View {
                 _ = await ArtworkFlowRenderer.prepared()
             }
             .task {
+                // 159 音源预热：原先 20 个 JS 音源首次播放才逐个加载，
+                // iPad 性能弱于手机、首播等得久。启动后低优先级分批
+                // 预加载，点歌时直接竞速（音质/竞速规则不变）。
+                Task(priority: .utility) {
+                    await CustomSourceStore.shared.loadEnabled()
+                }
                 await DownloadManager.shared.start()
                 await account.bootstrap()
                 if settings.autoCheckUpdates {

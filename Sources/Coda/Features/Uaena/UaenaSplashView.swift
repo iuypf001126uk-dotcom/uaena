@@ -57,12 +57,9 @@ struct UaenaSplashOverlay: ViewModifier {
     @State private var showing = UaenaSplashStore.enabled
     func body(content: Content) -> some View {
         content
-        .task {
-            // 冷启动防白屏兜底：开屏最多 5 秒强制消失，
-            // 动画/定时器任何异常都不能把首页一直盖住（iPad 白屏）。
-            try? await Task.sleep(for: .seconds(5))
-            if showing { showing = false }
-        }
+        // 159：强制消失兜底改从开屏真正出现时起算（见 UaenaSplashView.start）。
+        // 原先从覆盖层创建起算 5 秒，iPad 启动慢、首页布局重，开屏还没
+        // 显示完整就被截掉，看着一闪而过；手机启动快所以没这问题。
         .overlay {
             if showing {
                 UaenaSplashView { withAnimation(.easeOut(duration: 0.35)) { showing = false } }
@@ -85,6 +82,7 @@ struct UaenaSplashView: View {
     /// 倒影呼吸明暗。
     @State private var reflectionGlow = false
     @State private var finished = false
+    @State private var started = false
 
     /// 开屏短文案每日随机一句：同一天固定、跨天换（日期种子）。
     static var dailyLine: String {
@@ -199,6 +197,11 @@ struct UaenaSplashView: View {
     }
 
     private func start() {
+        // 横竖屏/窗口重建会让 onAppear 再触发，只启动一次不重排计时。
+        guard !started else { return }
+        started = true
+        // 防盖死兜底：从真正出现起算 7 秒（正常约 4.4 秒结束）。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { finish() }
         loadCustomImage()
         let theme = UaenaSplashStore.theme
         stage = theme == .random

@@ -42,6 +42,23 @@ struct QupuDetailView: View {
     @State private var smoothPosition: Double = 0
     /// 每行小节数（手机 2 / iPad 宽屏 3），随可用宽度更新。
     @State private var tabPerRow = 2
+    /// 159 自适应：可用宽高（横竖屏/分屏即时重排，不拉宽竖屏布局）。
+    @State private var viewport: CGSize = .zero
+    private var isLandscape: Bool { viewport.width > viewport.height && viewport.height > 0 }
+    private var compactHeight: Bool { viewport.height > 0 && viewport.height < 520 }
+    private var contentMaxWidth: CGFloat { isPad ? (isLandscape ? 1180 : 980) : .infinity }
+    private var tabRowHeight: CGFloat { compactHeight ? 196 : (isLandscape ? 222 : 240) }
+    private func adaptivePerRow(width: CGFloat) -> Int {
+        width >= 1050 ? 4 : (width >= 640 ? 3 : 2)
+    }
+    /// 159 不透底衬底：全局背景层 + 全强度 regularMaterial，
+    /// 谱面不再从顶部指法图/底部控制区后面透出来叠字。
+    private var chromeBackground: some View {
+        ZStack {
+            UaenaBackgroundLayer(fullScreen: false)
+            Rectangle().fill(.regularMaterial)
+        }
+    }
     private var isPad: Bool {
         #if os(iOS)
         UIDevice.current.userInterfaceIdiom == .pad
@@ -142,6 +159,8 @@ struct QupuDetailView: View {
     var body: some View {
         GeometryReader { geometry in
         ScrollViewReader { proxy in
+          VStack(spacing: 0) {
+            currentChordHeader
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header
@@ -170,9 +189,8 @@ struct QupuDetailView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6) // 左右避让一起听边缘把手（16pt）
-                .frame(maxWidth: isPad ? 980 : .infinity)
+                .frame(maxWidth: contentMaxWidth)
                 .frame(maxWidth: .infinity)
-                // 底部留足：迷你播放栏+底栏+本页工具条都不许盖住谱面文字。
                 .padding(.bottom, 28)
             }
             // 157 颜色统一：不自带死黑底，透出主窗口的页面底/全局自定义背景，
@@ -187,18 +205,21 @@ struct QupuDetailView: View {
                         .padding(.bottom, 14)
                 }
             }
-            .safeAreaInset(edge: .bottom) { bottomBar(proxy) }
-            .safeAreaInset(edge: .top) { currentChordHeader }
+            // 159 真留位：底部控制区是布局内一整条，谱面滚动区在它
+            // 上方结束，不再靠 safeAreaInset 叠在谱面上透底压字。
+            bottomBar(proxy)
+          }
             .onChange(of: scrollBar) { bar in
                 withAnimation(.linear(duration: 1.1)) {
                     proxy.scrollTo("qupu-row-\(rowStart(for: bar))", anchor: .center)
                 }
             }
-            // 158 平滑自动滚动：每 0.25 秒小步线性跟随（锚点随行内
-            // 进度微移），连续滚动不是一跳一跳；用户滑离后停跟随。
-            .onChange(of: Int(timelinePosition * 4)) { _ in
+            // 159 连续平滑滚动：跟随时钟每 50ms 微移锚点（行内进度
+            // 连续推进），短线性动画首尾相接，不再 0.25 秒一跳；
+            // 用户滑离后停跟随。
+            .onChange(of: Int(timelinePosition * 20)) { _ in
                 guard isFollowing, !userScrolledAway else { return }
-                withAnimation(.linear(duration: 0.3)) {
+                withAnimation(.linear(duration: 0.07)) {
                     if kind == .tab || kind == .function, let bar = currentBarIndex {
                         let rowProgress = bars.isEmpty ? 0
                             : (timelineFraction * Double(bars.count)
@@ -214,9 +235,13 @@ struct QupuDetailView: View {
                 }
             }
         }
-        .onAppear { tabPerRow = geometry.size.width >= 680 ? 3 : 2 }
-        .onChange(of: geometry.size.width) { width in
-            tabPerRow = width >= 680 ? 3 : 2
+        .onAppear {
+            viewport = geometry.size
+            tabPerRow = adaptivePerRow(width: geometry.size.width)
+        }
+        .onChange(of: geometry.size) { size in
+            viewport = size
+            tabPerRow = adaptivePerRow(width: size.width)
         }
         }
         .navigationTitle(entry.title)
@@ -249,9 +274,9 @@ struct QupuDetailView: View {
         .task(id: previewPlaying) {
             guard previewPlaying else { return }
             while !Task.isCancelled && previewPlaying {
-                try? await Task.sleep(nanoseconds: 33_000_000)
+                try? await Task.sleep(nanoseconds: 20_000_000)
                 if Task.isCancelled || !previewPlaying { break }
-                previewPosition += 0.033 * scrollSpeed
+                previewPosition += 0.02 * scrollSpeed
                 if previewPosition >= timelineDuration {
                     if loopSection { previewPosition = 0 }
                     else { previewPlaying = false; previewPosition = 0 }
@@ -263,7 +288,7 @@ struct QupuDetailView: View {
             smoothPosition = rawTimelinePosition
             var last = Date()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 33_000_000)
+                try? await Task.sleep(nanoseconds: 20_000_000)
                 if Task.isCancelled { break }
                 let now = Date()
                 let dt = min(max(now.timeIntervalSince(last), 0), 0.2)
@@ -337,23 +362,18 @@ struct QupuDetailView: View {
             VStack(spacing: 2) {
                 QupuCurrentChordDiagram(chord: chord, instrument: instrument)
                     .animation(.easeInOut(duration: 0.25), value: chord)
+                    // 横屏高度紧：指法图缩小占高，谱面多露一行。
+                    .scaleEffect(compactHeight ? 0.62 : (isLandscape ? 0.82 : 1))
+                    .frame(height: compactHeight ? 96 : (isLandscape ? 128 : nil))
                 if isPreviewTimeline {
                     Text("预览时间轴（未播原曲，按拍速跟随）")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: isPad ? 520 : .infinity)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background {
-                ZStack {
-                    UaenaBackgroundLayer(fullScreen: false)
-                    Rectangle().fill(.ultraThinMaterial)
-                        .opacity(GlassSurfaceStyle.sheetTintOpacity + 0.35)
-                }
-                .ignoresSafeArea(edges: .top)
-            }
+            .padding(.vertical, compactHeight ? 2 : 6)
+            .background { chromeBackground }
             .overlay(alignment: .bottom) { Divider().opacity(0.4) }
         }
     }
@@ -608,7 +628,8 @@ struct QupuDetailView: View {
         switch kind {
         case .tab:
             QupuTabScoreView(bars: bars, currentBar: currentBarIndex,
-                             cursorFraction: cursorFraction, perRow: tabPerRow) { chord in
+                             cursorFraction: cursorFraction, perRow: tabPerRow,
+                             rowHeight: tabRowHeight) { chord in
                 selectedChord = chord
             }
             chordStrip(score)
@@ -875,8 +896,14 @@ struct QupuDetailView: View {
                           highlighted: Bool, showChords: Bool, chordMode: Bool = false) -> some View {
         let pink = Theme.accent
         let progress = highlighted ? lineProgress(lineIndex: lineIndex, lineCount: lineCount) : 0
-        let tokens = line.segments.flatMap { segment in
-            segment.lyric.split(separator: " ").map(String.init)
+        // 159 歌词对齐：中文无空格时逐字成词，卡拉 OK 逐字推进，
+        // 不再整句一个词一跳；有空格（英文/韩文）仍按词。
+        let tokens = line.segments.flatMap { segment -> [String] in
+            let text = segment.lyric.trimmingCharacters(in: .whitespaces)
+            if text.contains(" ") {
+                return text.split(separator: " ").map(String.init)
+            }
+            return text.map(String.init)
         }
         let sungExact = progress * Double(max(tokens.count, 1))
         let sungCount = Int(sungExact.rounded(.down))
@@ -953,11 +980,11 @@ struct QupuDetailView: View {
                                         Text("\(occurrence)").font(.system(size: 8, weight: .bold))
                                     }
                                 }
-                                .foregroundStyle(currentSectionName == section.name
+                                .foregroundStyle(currentSectionBar == section.bar
                                                  ? Theme.accent : Color.primary)
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(currentSectionName == section.name
+                                .padding(.vertical, compactHeight ? 5 : 9)
+                                .background(currentSectionBar == section.bar
                                             ? Theme.accent.opacity(0.16) : Color.clear)
                                 .contentShape(Rectangle())
                             }
@@ -966,9 +993,9 @@ struct QupuDetailView: View {
                         }
                     }
                 }
-                .onChange(of: currentSectionName) { name in
-                    guard let name,
-                          let section = sections.last(where: { $0.name == name })
+                .onChange(of: currentSectionBar) { bar in
+                    guard let bar,
+                          let section = sections.last(where: { $0.bar == bar })
                     else { return }
                     withAnimation(.easeInOut(duration: 0.3)) {
                         sectionProxy.scrollTo("qupu-section-\(section.bar)", anchor: .center)
@@ -1027,7 +1054,8 @@ struct QupuDetailView: View {
                 } label: {
                     ZStack {
                         Circle().fill(Theme.accent)
-                            .frame(width: 62, height: 62)
+                            .frame(width: compactHeight ? 48 : 62,
+                                   height: compactHeight ? 48 : 62)
                         if isFollowing {
                             // 录屏形态：主题强调色圆键显示剩余时间倒数。
                             Text(fmtTime(max(timelineDuration - timelinePosition, 0)))
@@ -1046,27 +1074,20 @@ struct QupuDetailView: View {
                 .accessibilityLabel("播放原曲")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, compactHeight ? 4 : 8)
         }
         // 158 单一底部控制区：迷你栏/底栏已在谱页收起（QupuChromeState），
         // 这里不再给悬浮栏留位；背景走全局背景层+强模糊材质，谱面不透底压字，
         // 配色与外面统一、开全局就全局一样。
-        .frame(maxWidth: isPad ? 980 : .infinity)
         .frame(maxWidth: .infinity)
-        .background {
-            ZStack {
-                UaenaBackgroundLayer(fullScreen: false)
-                Rectangle().fill(.ultraThinMaterial)
-                    .opacity(GlassSurfaceStyle.sheetTintOpacity + 0.35)
-            }
-            .ignoresSafeArea(edges: .bottom)
-        }
+        .background { chromeBackground }
         .overlay(alignment: .top) { Divider().opacity(0.4) }
     }
 
-    private var currentSectionName: String? {
-        guard let current = currentBarIndex else { return sections.first?.name }
-        return sections.last(where: { $0.bar <= current })?.name
+    /// 当前段落以起始小节标识（159：同名段落 主歌/主歌² 不再全亮）。
+    private var currentSectionBar: Int? {
+        guard let current = currentBarIndex else { return sections.first?.bar }
+        return sections.last(where: { $0.bar <= current })?.bar
     }
 
     private var progressText: String {
