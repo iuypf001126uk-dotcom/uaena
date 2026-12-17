@@ -1808,6 +1808,7 @@ struct NowPlayingTrackMoreMenu: View {
     @State private var showCustomSleepTimer = false
     @State private var showListeningStats = false
     @State private var showFoliaCast = false
+    @State private var showQupu = false
 
     #if os(macOS)
     @State private var showsMorePopover = false
@@ -1847,6 +1848,10 @@ struct NowPlayingTrackMoreMenu: View {
                 #if os(macOS)
                 .frame(minWidth: 680, minHeight: 620)
                 #endif
+            }
+            .sheet(isPresented: $showQupu) {
+                QupuNowPlayingSheet(track: track)
+                    .environmentObject(player)
             }
             .sheet(isPresented: $showFoliaCast) {
                 FoliaCastSheet()
@@ -1975,6 +1980,14 @@ struct NowPlayingTrackMoreMenu: View {
                     .disabled(player.currentTrack?.id != track.id)
 
                     LyricsSourceMenu()
+
+                    if settings.qupuVisible {
+                        Button {
+                            dismissMoreSheetAndRun { showQupu = true }
+                        } label: {
+                            Label("看曲谱", systemImage: "music.note.list")
+                        }
+                    }
 
                     if showsLyricsAdjustment {
                         VStack(alignment: .leading, spacing: 10) {

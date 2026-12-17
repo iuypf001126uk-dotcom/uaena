@@ -873,6 +873,7 @@ public struct IOSMainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var xiangshengPath: [Destination] = []
+    @State private var qupuPath: [Destination] = []
     @State private var togetherPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
 
@@ -901,7 +902,7 @@ public struct IOSMainWindow: View {
             .environmentObject(player)
             .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; xiangshengPath = []; togetherPath = []; iPadPath = []
+            homePath = []; searchPath = []; libraryPath = []; xiangshengPath = []; qupuPath = []; togetherPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -958,6 +959,13 @@ public struct IOSMainWindow: View {
             .background { UaenaAnnouncementHost() }
             .onChange(of: settings.xiangshengVisible) { visible in
                 if !visible, selectedTab == .xiangsheng {
+                    selectedTab = .home
+                    nativeTab = .home
+                    pagerTab = .home
+                }
+            }
+            .onChange(of: settings.qupuVisible) { visible in
+                if !visible, selectedTab == .qupu {
                     selectedTab = .home
                     nativeTab = .home
                     pagerTab = .home
@@ -1213,6 +1221,11 @@ public struct IOSMainWindow: View {
                     }
                 }
             }
+            if settings.qupuVisible {
+                Tab("曲谱", systemImage: "music.note.list", value: .qupu) {
+                    tabStack(.qupu) { UaenaQupuView() }
+                }
+            }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
             } label: {
@@ -1244,6 +1257,9 @@ public struct IOSMainWindow: View {
                     page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
                     if settings.xiangshengVisible {
                         page(.xiangsheng, width: width) { tabStack(.xiangsheng) { UaenaXiangshengView() } }
+                    }
+                    if settings.qupuVisible {
+                        page(.qupu, width: width) { tabStack(.qupu) { UaenaQupuView() } }
                     }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
@@ -1428,6 +1444,7 @@ public struct IOSMainWindow: View {
         case .home: homePath = []
         case .search: searchPath = []
         case .xiangsheng: xiangshengPath = []
+        case .qupu: qupuPath = []
         case .together: togetherPath = []
         case .library: libraryPath = []
         }
@@ -1487,6 +1504,7 @@ public struct IOSMainWindow: View {
         case .home: return $homePath
         case .search: return $searchPath
         case .xiangsheng: return $xiangshengPath
+        case .qupu: return $qupuPath
         case .together: return $togetherPath
         case .library: return $libraryPath
         }

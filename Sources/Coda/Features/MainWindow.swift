@@ -74,8 +74,8 @@ struct MainWindow: View {
 #endif
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
-    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .xiangsheng: ActionRouter(), .together: ActionRouter(), .library: ActionRouter()]
-    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .xiangsheng: TabVisibility(), .together: TabVisibility(), .library: TabVisibility()]
+    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .xiangsheng: ActionRouter(), .qupu: ActionRouter(), .together: ActionRouter(), .library: ActionRouter()]
+    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .xiangsheng: TabVisibility(), .qupu: TabVisibility(), .together: TabVisibility(), .library: TabVisibility()]
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -126,6 +126,7 @@ struct MainWindow: View {
     @State private var searchPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var xiangshengPath: [Destination] = []
+    @State private var qupuPath: [Destination] = []
     @State private var togetherPath: [Destination] = []
     @State private var searchFocusRequested = false
     @State private var showLogin = false
@@ -146,6 +147,7 @@ struct MainWindow: View {
         case .home: return $homePath
         case .search: return $searchPath
         case .xiangsheng: return $xiangshengPath
+        case .qupu: return $qupuPath
         case .together: return $togetherPath
         case .library: return $libraryPath
         }
@@ -212,6 +214,7 @@ struct MainWindow: View {
                 homePath = []
                 searchPath = []
                 xiangshengPath = []
+                qupuPath = []
                 libraryPath = []
                 selectedTab = .home
                 pagerTab = .home
@@ -234,6 +237,12 @@ struct MainWindow: View {
             #endif
             .onChange(of: settings.xiangshengVisible) { visible in
                 if !visible, selectedTab == .xiangsheng {
+                    selectedTab = .home
+                    pagerTab = .home
+                }
+            }
+            .onChange(of: settings.qupuVisible) { visible in
+                if !visible, selectedTab == .qupu {
                     selectedTab = .home
                     pagerTab = .home
                 }
@@ -534,6 +543,9 @@ struct MainWindow: View {
                 if settings.xiangshengVisible {
                     tabPage(.xiangsheng, width: size.width) { UaenaXiangshengView() }
                 }
+                if settings.qupuVisible {
+                    tabPage(.qupu, width: size.width) { UaenaQupuView() }
+                }
                 tabPage(.library, width: size.width) { LibraryView(showLogin: $showLogin) }
             }
             // iPad pages fill their window, which already hides a tab pushed
@@ -636,6 +648,7 @@ struct MainWindow: View {
         case .home: .home
         case .search: .search
         case .xiangsheng: .xiangsheng
+        case .qupu: .qupu
         case .together: .together
         case .library: .account
         }
@@ -808,6 +821,7 @@ struct MainWindow: View {
         case .home: homePath = []
         case .search: searchPath = []
         case .xiangsheng: xiangshengPath = []
+        case .qupu: qupuPath = []
         case .together: togetherPath = []
         case .library: libraryPath = []
         }
@@ -869,6 +883,8 @@ struct MainWindow: View {
                 openShortcut(.tab(.search))
             case .xiangsheng:
                 openShortcut(.tab(.xiangsheng))
+            case .qupu:
+                openShortcut(.tab(.qupu))
             case .together:
                 openShortcut(.tab(.together))
             case .account:
@@ -1296,6 +1312,8 @@ struct SidebarDestinationView: View {
                 .navigationTitle("设置")
         case .xiangsheng:
             UaenaXiangshengView()
+        case .qupu:
+            UaenaQupuView()
         case .together:
             UaenaTogetherView()
         case .search:

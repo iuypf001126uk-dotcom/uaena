@@ -12,11 +12,13 @@ public final class RemoteControl {
         var logUpload: LogUpload?
         var together: Together?
         var xiangsheng: Xiangsheng?
+        var qupu: Qupu?
         var automix: Automix?
         var announcement: UaenaAnnouncement?
         var commands: [Command] = []
         struct Together: Decodable { var enabled: Bool?; var baseUrl: String? }
         struct Xiangsheng: Decodable { var enabled: Bool? }
+        struct Qupu: Decodable { var enabled: Bool? }
         struct Automix: Decodable { var resyncEnabled: Bool? }
         struct LogUpload: Decodable { var enabled: Bool? }
         struct Command: Decodable {
@@ -24,12 +26,13 @@ public final class RemoteControl {
             var action: String
             var expiresAt: String?
         }
-        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, announcement, commands, automix }
+        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, qupu, announcement, commands, automix }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             logUpload = try c.decodeIfPresent(LogUpload.self, forKey: .logUpload)
             together = try c.decodeIfPresent(Together.self, forKey: .together)
             xiangsheng = try c.decodeIfPresent(Xiangsheng.self, forKey: .xiangsheng)
+            qupu = try c.decodeIfPresent(Qupu.self, forKey: .qupu)
             announcement = try c.decodeIfPresent(UaenaAnnouncement.self, forKey: .announcement)
             commands = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
             automix = try c.decodeIfPresent(Automix.self, forKey: .automix)
@@ -71,6 +74,9 @@ public final class RemoteControl {
         UaenaTogetherManager.shared.applyRemoteConfig(enabled: decoded.together?.enabled, baseUrl: decoded.together?.baseUrl)
         if let enabled = decoded.xiangsheng?.enabled {
             SettingsManager.shared.xiangshengRemoteEnabled = enabled
+        }
+        if let enabled = decoded.qupu?.enabled {
+            SettingsManager.shared.qupuRemoteEnabled = enabled
         }
         if let resync = decoded.automix?.resyncEnabled {
             automixResyncEnabled = resync

@@ -2,7 +2,7 @@ import QuartzCore
 import SwiftUI
 
 enum IOSTab: Hashable {
-    case home, search, xiangsheng, together, library
+    case home, search, xiangsheng, qupu, together, library
 }
 
 extension IOSTab {
@@ -15,6 +15,9 @@ extension IOSTab {
         ]
         if SettingsManager.shared.xiangshengVisible {
             items.append(.init(tab: .xiangsheng, title: "相声", icon: NavigationSymbol.xiangsheng))
+        }
+        if SettingsManager.shared.qupuVisible {
+            items.append(.init(tab: .qupu, title: "曲谱", icon: "music.note.list"))
         }
         items.append(.init(tab: .library, title: "音乐库", icon: NavigationSymbol.library))
         return items

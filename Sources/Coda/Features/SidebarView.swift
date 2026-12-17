@@ -38,6 +38,9 @@ struct SidebarView: View {
                 if settings.xiangshengVisible {
                     row(.xiangsheng, title: "相声", icon: NavigationSymbol.xiangsheng)
                 }
+                if settings.qupuVisible {
+                    row(.qupu, title: "曲谱", icon: "music.note.list")
+                }
                 row(.account, title: "音乐库", icon: NavigationSymbol.library)
             } header: {
                 sectionTitle("音乐")

@@ -397,6 +397,7 @@ private struct GeneralSettingsPage: View {
                     }
                 }
                 toggle("相声", detail: "开启时底部导航/侧栏有「相声」（郭德纲、于谦）；关掉去掉相声项", isOn: $settings.xiangshengEnabled)
+                toggle("曲谱", detail: "开启时底部导航/侧栏有「曲谱」（吉他/尤克里里/钢琴/唱谱，IU、赵雷等）；关掉去掉曲谱项", isOn: $settings.qupuEnabled)
                 toggle("专属精选推荐小方块模式", detail: "将推荐大卡片收成紧凑小方块一目了然，长按卡片可拖动排序", isOn: $settings.compactFeaturedCards)
                 if !settings.featuredCardOrder.isEmpty {
                     Button("恢复专属精选推荐默认排序") {

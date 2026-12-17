@@ -13,6 +13,9 @@
   "xiangsheng": {
     "enabled": true
   },
+  "qupu": {
+    "enabled": true
+  },
   "announcement": {
     "id": "",
     "title": "",

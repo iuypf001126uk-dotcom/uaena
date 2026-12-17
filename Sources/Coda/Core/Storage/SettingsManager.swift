@@ -287,6 +287,7 @@ final class SettingsManager: ObservableObject {
         static let mergeBottomBar = "settings.mergeBottomBar"
         static let togetherEnabled = "settings.togetherEnabled"
         static let xiangshengEnabled = "settings.xiangshengEnabled"
+        static let qupuEnabled = "settings.qupuEnabled"
         static let dynamicIslandPullDownEnabled = "settings.dynamicIslandPullDownEnabled"
         static let listeningStatsEnabled = "settings.listeningStatsEnabled"
         static let compactFeaturedCards = "settings.compactFeaturedCards"
@@ -660,6 +661,15 @@ final class SettingsManager: ObservableObject {
     /// 相声远程开关（remote-config xiangsheng.enabled，拉不到默认开不挡使用）。
     @Published var xiangshengRemoteEnabled = true
     var xiangshengVisible: Bool { xiangshengEnabled && xiangshengRemoteEnabled }
+
+    /// 曲谱插件开关：默认开，开启时底部导航/侧栏有「曲谱」，关掉去掉该项（远程也可关）。
+    /// 与相声完全独立：各自开关/状态，互不影响。
+    @Published var qupuEnabled: Bool {
+        didSet { UserDefaults.standard.set(qupuEnabled, forKey: Keys.qupuEnabled) }
+    }
+    /// 曲谱远程开关（remote-config qupu.enabled，拉不到默认开不挡使用）。
+    @Published var qupuRemoteEnabled = true
+    var qupuVisible: Bool { qupuEnabled && qupuRemoteEnabled }
 
     @Published var dynamicIslandPullDownEnabled: Bool {
         didSet { UserDefaults.standard.set(dynamicIslandPullDownEnabled, forKey: Keys.dynamicIslandPullDownEnabled) }
@@ -1086,6 +1096,7 @@ final class SettingsManager: ObservableObject {
         mergeBottomBar = defaults.object(forKey: Keys.mergeBottomBar) as? Bool ?? true
         togetherEnabled = defaults.object(forKey: Keys.togetherEnabled) as? Bool ?? true
         xiangshengEnabled = defaults.object(forKey: Keys.xiangshengEnabled) as? Bool ?? true
+        qupuEnabled = defaults.object(forKey: Keys.qupuEnabled) as? Bool ?? true
         #if os(iOS)
         dynamicIslandPullDownEnabled = defaults.object(forKey: Keys.dynamicIslandPullDownEnabled) as? Bool ?? true
         #else
