@@ -12,17 +12,19 @@ public final class RemoteControl {
         var logUpload: LogUpload?
         var together: Together?
         var xiangsheng: Xiangsheng?
+        var automix: Automix?
         var announcement: UaenaAnnouncement?
         var commands: [Command] = []
         struct Together: Decodable { var enabled: Bool?; var baseUrl: String? }
         struct Xiangsheng: Decodable { var enabled: Bool? }
+        struct Automix: Decodable { var resyncEnabled: Bool? }
         struct LogUpload: Decodable { var enabled: Bool? }
         struct Command: Decodable {
             var id: String
             var action: String
             var expiresAt: String?
         }
-        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, announcement, commands }
+        enum CodingKeys: String, CodingKey { case logUpload, together, xiangsheng, announcement, commands, automix }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             logUpload = try c.decodeIfPresent(LogUpload.self, forKey: .logUpload)
@@ -30,9 +32,13 @@ public final class RemoteControl {
             xiangsheng = try c.decodeIfPresent(Xiangsheng.self, forKey: .xiangsheng)
             announcement = try c.decodeIfPresent(UaenaAnnouncement.self, forKey: .announcement)
             commands = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
+            automix = try c.decodeIfPresent(Automix.self, forKey: .automix)
         }
     }
 
+    /// 153：smart 混播校正 seek 远程开关（默认开；拉不到配置保持开，
+    /// 出问题时改 remote-config.json 的 automix.resyncEnabled=false 远程关）。
+    private(set) var automixResyncEnabled = true
     private var timer: Timer?
     private static let executedKey = "uaena.remote.executedCommands"
 
@@ -65,6 +71,9 @@ public final class RemoteControl {
         UaenaTogetherManager.shared.applyRemoteConfig(enabled: decoded.together?.enabled, baseUrl: decoded.together?.baseUrl)
         if let enabled = decoded.xiangsheng?.enabled {
             SettingsManager.shared.xiangshengRemoteEnabled = enabled
+        }
+        if let resync = decoded.automix?.resyncEnabled {
+            automixResyncEnabled = resync
         }
         UaenaAnnouncementManager.shared.apply(decoded.announcement)
         await runCommands(decoded.commands)

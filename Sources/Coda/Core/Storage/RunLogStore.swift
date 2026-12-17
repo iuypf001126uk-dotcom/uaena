@@ -96,6 +96,9 @@ final class RunLogStore: ObservableObject {
                     message: String(format: "收到系统内存警告（当前占用 %.1f MB），已释放相似音乐缓存", mb)
                 )
                 SimilarSongsService.shared.clearCache()
+                // 153：连带释放图片内存缓存与取色缓存（不动播放 deck）。
+                ImageCache.shared.clearMemoryCache()
+                ArtworkPalette.clearCache()
             }
         }
         #endif

@@ -508,6 +508,8 @@ struct LiquidGlassTabBarOverlay: PlatformViewRepresentable {
     let iconSize: CGFloat
     let libraryIconSize: CGFloat
     let isDark: Bool
+    /// 153：档位变化触发 updateUIView 重设帧率封顶。
+    @ObservedObject private var performance = PerformanceMonitor.shared
 
     func makeCoordinator() -> LiquidGlassTabBarRenderer {
         LiquidGlassTabBarRenderer(engine: engine)
@@ -531,7 +533,9 @@ struct LiquidGlassTabBarOverlay: PlatformViewRepresentable {
         #if os(iOS)
         view.contentScaleFactor = UIScreen.main.scale
         view.autoResizeDrawable = true
-        view.preferredFramesPerSecond = max(60, min(120, UIScreen.main.maximumFramesPerSecond))
+        // 153：温度 serious+ 底栏 Metal 封顶 60fps（常态最高 120）。
+        view.preferredFramesPerSecond = PerformanceMonitor.shared.thermalTier >= 1
+            ? 60 : max(60, min(120, UIScreen.main.maximumFramesPerSecond))
         view.isOpaque = false
         view.backgroundColor = .clear
         view.layer.isOpaque = false
@@ -550,6 +554,13 @@ struct LiquidGlassTabBarOverlay: PlatformViewRepresentable {
     }
 
     private func updateMetalView(_ view: MTKView, coordinator: LiquidGlassTabBarRenderer) {
+        #if os(iOS)
+        let capped = PerformanceMonitor.shared.thermalTier >= 1
+            ? 60 : max(60, min(120, UIScreen.main.maximumFramesPerSecond))
+        if view.preferredFramesPerSecond != capped {
+            view.preferredFramesPerSecond = capped
+        }
+        #endif
         coordinator.updateConfig(
             icons: icons,
             barSize: barSize,

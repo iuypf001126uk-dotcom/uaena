@@ -601,7 +601,9 @@ final class NowPlayingManager {
     private func updateLockScreenCoverLyricsIfNeeded(context: LiveLyricContext?, isPlaying: Bool) {
         guard let baseImage = baseArtworkImage, let trackKey = baseTrackKey else { return }
         let settings = SettingsManager.shared
-        let shouldDraw = settings.lockScreenCoverLyricsEnabled && !settings.lowPowerMode && isPlaying && context != nil
+        // 153：温度 serious+ 不再逐行重绘锁屏歌词封面（后台发热源之一）。
+        let shouldDraw = settings.lockScreenCoverLyricsEnabled && !settings.lowPowerMode
+            && PerformanceMonitor.shared.thermalTier < 1 && isPlaying && context != nil
 
         guard shouldDraw, let context else {
             if renderedArtworkLyricKey != "plain:\(trackKey)" {
@@ -672,7 +674,7 @@ final class NowPlayingManager {
             paragraph.lineBreakMode = .byTruncatingTail
             let shadow = NSShadow()
             shadow.shadowColor = UIColor.black.withAlphaComponent(0.75)
-            shadow.shadowBlurRadius = 8
+            shadow.shadowBlurRadius = 10 // 153 锁屏歌词排版微调
             shadow.shadowOffset = CGSize(width: 0, height: 2)
 
             let insetX: CGFloat = 28
@@ -680,8 +682,8 @@ final class NowPlayingManager {
 
             if let prev = context.previous {
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 21, weight: .medium),
-                    .foregroundColor: UIColor.white.withAlphaComponent(0.55),
+                    .font: UIFont.systemFont(ofSize: 20, weight: .medium),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.50),
                     .paragraphStyle: paragraph,
                     .shadow: shadow
                 ]
@@ -691,8 +693,9 @@ final class NowPlayingManager {
             let currentParagraph = NSMutableParagraphStyle()
             currentParagraph.alignment = .center
             currentParagraph.lineBreakMode = .byWordWrapping
+            currentParagraph.lineSpacing = 4
             let currentAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 30, weight: .bold),
+                .font: UIFont.systemFont(ofSize: 31, weight: .bold),
                 .foregroundColor: UIColor.white,
                 .paragraphStyle: currentParagraph,
                 .shadow: shadow
@@ -706,8 +709,8 @@ final class NowPlayingManager {
 
             if let next = context.next {
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 22, weight: .medium),
-                    .foregroundColor: UIColor.white.withAlphaComponent(0.70),
+                    .font: UIFont.systemFont(ofSize: 21, weight: .medium),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.65),
                     .paragraphStyle: paragraph,
                     .shadow: shadow
                 ]

@@ -433,9 +433,9 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         else color = mix(artworkComposition(previous, lensUV, uv, u),
                          artworkComposition(current, lensUV, uv, u), u.blend);
         float luminance = dot(color, float3(0.299, 0.587, 0.114));
-        color = clamp(luminance + (color - luminance) * 1.65, 0.0, 1.0);
+        color = clamp(luminance + (color - luminance) * 1.58, 0.0, 1.0); // 153 微调饱和
         // The system appearance controls brightness, keeping the cover's hue.
-        color *= mix(0.98, 0.73, u.darkness);
+        color *= mix(0.97, 0.72, u.darkness); // 153 微调亮度
         // Compress near-white covers to leave room for the white player chrome.
         float peak = max(color.r, max(color.g, color.b));
         float brightness = dot(color, float3(0.299, 0.587, 0.114));
@@ -621,6 +621,9 @@ final class FluidBackgroundNativeView: PlatformView {
             name: CoverRotation.didEnd, object: nil)
         #endif
         target.view = self
+        // 153：温度档位变化时调帧率（serious 15fps、critical 定格）。
+        NotificationCenter.default.addObserver(self, selector: #selector(thermalTierChanged),
+            name: .uaenaThermalTierChanged, object: nil)
         initialization = Task { [weak self] in
             let renderer = await ArtworkFlowRenderer.prepared()
             guard !Task.isCancelled, let self, renderer.isAvailable else { return }
@@ -653,6 +656,14 @@ final class FluidBackgroundNativeView: PlatformView {
         link?.invalidate()
         initialization?.cancel()
         preparation?.cancel()
+    }
+
+    @objc private func thermalTierChanged() {
+        // 只停/降推进不拆视图：critical 定格当前帧，恢复后继续。
+        if PerformanceMonitor.shared.thermalTier >= 2 {
+            drawFrame()
+        }
+        updateLink()
     }
 
     #if os(iOS)
@@ -757,7 +768,8 @@ final class FluidBackgroundNativeView: PlatformView {
             return
         }
         #endif
-        guard window != nil, surface != nil, current != nil,
+        let tier = PerformanceMonitor.shared.thermalTier
+        guard tier < 2, window != nil, surface != nil, current != nil,
               running || needsFrame || previous != nil || abs(dark - targetDark) > 0.001
                 || (!reducedMotion && !motion.isAtRest) else {
             link?.invalidate()
@@ -765,13 +777,25 @@ final class FluidBackgroundNativeView: PlatformView {
             lastTime = nil
             return
         }
-        guard link == nil else { return }
+        if let link {
+            // 153：serious 15fps、常态 30fps（只改参数）。
+            #if os(macOS)
+            link.preferredFrameRateRange = tier >= 1
+                ? CAFrameRateRange(minimum: 10, maximum: 15, preferred: 15)
+                : CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+            #else
+            link.preferredFramesPerSecond = tier >= 1 ? 15 : 30
+            #endif
+            return
+        }
         #if os(macOS)
         let display = displayLink(target: target, selector: #selector(FluidBackgroundLinkTarget.step(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        display.preferredFrameRateRange = tier >= 1
+            ? CAFrameRateRange(minimum: 10, maximum: 15, preferred: 15)
+            : CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         #else
         let display = CADisplayLink(target: target, selector: #selector(FluidBackgroundLinkTarget.step(_:)))
-        display.preferredFramesPerSecond = 30
+        display.preferredFramesPerSecond = tier >= 1 ? 15 : 30
         #endif
         display.add(to: .main, forMode: .common)
         link = display
@@ -781,7 +805,7 @@ final class FluidBackgroundNativeView: PlatformView {
         FrameMeter.record("动态背景", link: display)
         let now = CACurrentMediaTime()
         guard let lastTime else { self.lastTime = now; return }
-        guard now - lastTime >= 1.0 / 32 else { return }
+        guard now - lastTime >= (PerformanceMonitor.shared.thermalTier >= 1 ? 1.0 / 16 : 1.0 / 32) else { return }
         let delta = min(now - lastTime, 0.1)
         self.lastTime = now
         dark += (targetDark - dark) * Float(1 - exp(-delta / 0.25))

@@ -25,6 +25,9 @@ enum ArtworkPalette {
         return cache
     }()
 
+    /// 153：内存警告时清取色缓存（下次取色重算，代价小）。
+    static func clearCache() { cache.removeAllObjects() }
+
     @MainActor
     static func extract(from image: PlatformImage, cacheKey: String) -> ArtworkColors {
         if let cached = cache.object(forKey: cacheKey as NSString) {

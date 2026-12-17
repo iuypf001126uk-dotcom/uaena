@@ -151,9 +151,10 @@ struct SafariCompactBottomBar: View {
                 if let track = player.currentTrack {
                     CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(120), animated: false)
                         .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.miniCover, style: .continuous))
+                        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
                 } else {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.miniCover, style: .continuous)
                         .fill(Color.primary.opacity(0.08))
                         .frame(width: 36, height: 36)
                         .overlay(
@@ -411,7 +412,7 @@ struct MergeBottomBar: View {
 
     /// 静止两栏：上听歌迷你栏，下导航栏。
     private var twoBars: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
             miniBar(presentation: .legacyOverlay)
                 .frame(height: Theme.Layout.FloatingChrome.miniPlayerHeight)
             GlassTabBar(items: IOSTab.barItems, selection: $selectedTab, onReselect: onReselect)
@@ -428,7 +429,8 @@ struct MergeBottomBar: View {
             circleButton(tab: .library)
         }
         .padding(5)
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.05))
+        // 153：合并态 extraFaceOpacity 与两栏 0.10 统一（原 0.05）。
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.10))
     }
 
     private func miniBar(presentation: IOSMiniPlayerBar.Presentation) -> some View {

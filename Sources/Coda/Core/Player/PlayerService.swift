@@ -1564,6 +1564,11 @@ final class PlayerService: ObservableObject {
             return .milliseconds(500)
         }
         #endif
+        // 153：温度 serious+ 歌词页时钟采样 33→66ms 降发热（常态不变）。
+        if showsLyrics, PerformanceMonitor.shared.thermalTier >= 1,
+           !SettingsManager.shared.lowPowerMode {
+            return .milliseconds(66)
+        }
         return showsLyrics ? (SettingsManager.shared.lowPowerMode ? .milliseconds(120) : .milliseconds(33)) : .milliseconds(200)
     }
 
@@ -2842,6 +2847,8 @@ final class PlayerService: ObservableObject {
             PlaybackDiagnostics.note("automix done \(context.incoming.id) at=\(Int(self.livePlaybackTime))")
             self.autoMixStatus.end()
             self.releaseOutgoingResources()
+            // 153：混播完成（含校正 seek）后顺手重同步歌词游标。
+            self.scheduleLyricsResync()
         }
         autoMixSettingObservation = SettingsManager.shared.$automixEnabled
             .removeDuplicates().dropFirst().sink { [weak self] enabled in

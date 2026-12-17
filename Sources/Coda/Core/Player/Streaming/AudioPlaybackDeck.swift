@@ -63,6 +63,8 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     }
 
     var hasCurrentItem: Bool { itemID != nil }
+    /// 153：校正 seek 看门狗用——seek 是否还没落稳。
+    var isSeekPending: Bool { isSeeking }
     var sourceURL: URL? { source }
     var isReady: Bool { state == .playing || state == .paused }
     var currentPlaybackTime: TimeInterval? {
@@ -249,6 +251,25 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
         }
     }
 
+    /// 153：校正 seek 超时放弃本次校正。不重载 deck、不停播：恢复音量与
+    /// 播放状态按名义位置继续，底层 seek 落稳后自然从目标位置出声；
+    /// 之后底层转 .playing 时 completePendingSeek 再跑一遍是无害的
+    /// （completedSeek=false，不重复回调）。防 loading 卡死后后台被系统杀
+    /// （152 日志 06:41:48 校正 seek 卡 loading 6 秒进程消失）。
+    func abandonPendingSeek() {
+        guard isSeeking, let player else { return }
+        seekWatchdog?.cancel()
+        seekWatchdog = nil
+        isSeeking = false
+        if wantsPlayback { player.resume() } else { player.pause() }
+        player.volume = outputVolume
+        transition(to: wantsPlayback ? .playing : .paused)
+        startingID = nil
+        loadContinuation?.resume(returning: true)
+        loadContinuation = nil
+        onSeekCompleted?()
+    }
+
     private func completePendingSeek(on player: AudioPlayer) {
         seekWatchdog?.cancel()
         seekWatchdog = nil
@@ -298,6 +319,9 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
         guard let target = initialSeek else { return }
         initialSeek = nil
         player.seek(to: target)
+        // 153：预载初始 seek 此前没挂看门狗，只靠状态变化报完成；
+        // 补上已有看门狗（底层 seek 中不报完成、6 秒兜底，152 语义不变）。
+        startSeekWatchdog(for: player)
     }
 
     func audioPlayerStateChanged(player: AudioPlayer,

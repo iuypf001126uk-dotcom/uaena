@@ -41,6 +41,8 @@ enum Theme {
     enum Radius {
         static let badge: CGFloat = 4
         static let small: CGFloat = 6
+        /// 153：迷你栏/合并胶囊封面圆角统一。
+        static let miniCover: CGFloat = 9
         static let standard: CGFloat = 8
         static let large: CGFloat = 12
         /// Playlist and album covers, matching the home radar cards.
@@ -155,8 +157,9 @@ enum Theme {
             /// Total height of legacy mini player bar: 44pt button + 2 * 4pt vertical padding.
             static let miniPlayerHeight: CGFloat = 52
             static let horizontalMargin: CGFloat = 12
-            /// Spacing between mini player and tab bar in customTabInterface.
-            static let barSpacing: CGFloat = 8
+            /// Spacing between mini player and tab bar. 153：与静止两栏
+            /// 间距 12 统一（145 防压字定的 12 为准，clearance 同步）。
+            static let barSpacing: CGFloat = 12
             /// Bottom padding under the tab bar.
             static let bottomMargin: CGFloat = 6
             /// Breathing margin ensuring content clears above the floating bars.

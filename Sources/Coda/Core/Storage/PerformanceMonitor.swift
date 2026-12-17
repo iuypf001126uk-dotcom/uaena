@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Foundation
 import QuartzCore
@@ -19,9 +20,62 @@ import AppKit
 ///
 /// 记录器本身只在采样时做少量系统调用，不额外驱动屏幕刷新。
 /// 无法测量的部分：渲染服务（系统合成）、蜂窝/Wi-Fi 射频与屏幕亮度的耗电。
+extension Notification.Name {
+    /// 153：温度档位变化（原生视图调帧率用，object 为 PerformanceMonitor）。
+    static let uaenaThermalTierChanged = Notification.Name("uaena.thermalTierChanged")
+}
+
 @MainActor
-public final class PerformanceMonitor {
+public final class PerformanceMonitor: ObservableObject {
     public static let shared = PerformanceMonitor()
+
+    /// 153 温控档位：nominal/fair=0、serious=1、critical=2，与手动
+    /// lowPowerMode 取更严者（手动开至少 1）。升档立即、降档滞回
+    /// 60 秒防抖。常态 0 时各处参数与 152 无差；serious+ 只改参数
+    /// （帧率/采样/材质），不重构视图树。
+    @Published public private(set) var thermalTier: Int = 0
+    private var tierDowngradeTask: Task<Void, Never>?
+
+    private static func rawTier(_ state: ProcessInfo.ThermalState) -> Int {
+        switch state {
+        case .critical: return 2
+        case .serious: return 1
+        default: return 0
+        }
+    }
+
+    private func desiredTier() -> Int {
+        max(Self.rawTier(ProcessInfo.processInfo.thermalState),
+            SettingsManager.shared.lowPowerMode ? 1 : 0)
+    }
+
+    private func refreshThermalTier() {
+        let desired = desiredTier()
+        if desired >= thermalTier {
+            tierDowngradeTask?.cancel()
+            tierDowngradeTask = nil
+            applyThermalTier(desired)
+        } else if tierDowngradeTask == nil {
+            // 降档滞回：持续低于当前档 60 秒才降，防温度临界抖动
+            // 反复切帧率/材质。
+            tierDowngradeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                self.tierDowngradeTask = nil
+                let now = self.desiredTier()
+                if now < self.thermalTier { self.applyThermalTier(now) }
+            }
+        }
+    }
+
+    private func applyThermalTier(_ tier: Int) {
+        guard tier != thermalTier else { return }
+        thermalTier = tier
+        AudioSpectrum.thermalHopFactor = tier >= 2 ? 0 : (tier == 1 ? 3 : 1)
+        RunLog.write(tier >= 1 ? .warning : .info, .performance,
+                     "温控档位 → \(tier)（0 常态/1 serious 降帧/2 critical 定格）")
+        NotificationCenter.default.post(name: .uaenaThermalTierChanged, object: self)
+    }
 
     private static let sampleInterval: TimeInterval = 30
     private static let summaryInterval: TimeInterval = 300
@@ -51,6 +105,10 @@ public final class PerformanceMonitor {
         MainRunLoopWatch.shared.foreground = foreground
         MainRunLoopWatch.shared.install()
         ScrollFrameMeter.shared.install()
+        thermalTier = desiredTier()
+        if thermalTier >= 1 {
+            AudioSpectrum.thermalHopFactor = thermalTier >= 2 ? 0 : 3
+        }
         observeStateChanges()
         _ = sample()
         window.begin(at: ProcessInfo.processInfo.systemUptime, battery: Self.batteryLevel())
@@ -83,7 +141,12 @@ public final class PerformanceMonitor {
             MainActor.assumeIsolated {
                 let on = ProcessInfo.processInfo.isLowPowerModeEnabled
                 RunLog.info(.performance, "低电量模式：\(on ? "开" : "关")")
+                PerformanceMonitor.shared.refreshThermalTier()
             }
+        })
+        observers.append(center.addObserver(forName: .codaLowPowerModeChanged,
+                                            object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PerformanceMonitor.shared.refreshThermalTier() }
         })
         #if os(iOS)
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
@@ -123,21 +186,9 @@ public final class PerformanceMonitor {
         if let delta = sample() { window.add(delta) }
         let level: RunLog.Level = new.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? .warning : .info
         RunLog.write(level, .performance, "温度：\(Self.describe(old)) → \(Self.describe(new))")
-        // 温控分级（特效常态不动，达界限自动降温、恢复自动还原）：
-        // 正常/偏热=常态；严重=频谱降频至约10次/秒；危急=停频谱防闪退。
-        switch new {
-        case .critical:
-            AudioSpectrum.thermalHopFactor = 0
-            RunLog.write(.warning, .performance, "温控触发：温度危急，临时停频谱降温")
-        case .serious:
-            AudioSpectrum.thermalHopFactor = 3
-            RunLog.write(.warning, .performance, "温控触发：温度严重，频谱降频降温")
-        default:
-            if AudioSpectrum.thermalHopFactor != 1 {
-                AudioSpectrum.thermalHopFactor = 1
-                RunLog.write(.info, .performance, "温控恢复：温度回落，效果还原")
-            }
-        }
+        // 153 温控分级统一走档位（频谱 hop 因子在 applyThermalTier
+        // 里同步：serious 降频、critical 停、恢复还原，降档滞回 60 秒）。
+        refreshThermalTier()
         flush(reason: "温度变化")
     }
 

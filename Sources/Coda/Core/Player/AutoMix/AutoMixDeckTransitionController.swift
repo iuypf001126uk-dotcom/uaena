@@ -2,6 +2,9 @@
 // Adapted from MeloX 8dc11423 (GPL-3.0-only). See ThirdPartyNotices/MeloX.md.
 @preconcurrency import AVFoundation
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 enum AutoMixPreparationError: LocalizedError {
     case itemFailed(Error?)
@@ -523,15 +526,90 @@ final class AutoMixDeckTransitionController {
         // 不受影响。
         if wantsPlayback, transition.plan.incomingStartTime > 0.5,
            let nominal = activeDeck.currentPlaybackTime, nominal.isFinite {
-            PlaybackDiagnostics.note("automix resync seek \(transition.identifier) "
-                + "in=\(Int(transition.plan.incomingStartTime)) nominal=\(Int(nominal))")
-            activeDeck.seek(to: nominal)
+            resyncSeek(transition, nominal: nominal)
         }
         onActiveDeckChanged?()
         onTransitionProgress?(1)
         onTransitionCompleted?(
             transition.identifier
         )
+    }
+
+    #if os(iOS)
+    /// 153：校正 seek 期间的静音保活（与 PlayerService 的实例分开，
+    /// 互不干扰；只在非活跃状态启用，见 resyncSeek）。
+    private let resyncKeepAlive = BackgroundPlaybackKeepAlive()
+    #endif
+    private var resyncWatchdog: Task<Void, Never>?
+
+    /// 153：smart 校正 seek 的安全包裹。152 日志 06:41:48 校正 seek
+    /// 卡 loading 后 6 秒进程消失重开（成功两次有 keep-alive 包裹、
+    /// 失败那次没有）：seek 前先取得后台任务断言+静音保活，3 秒
+    /// 看门狗超时放弃本次校正按名义位置继续（不重载 deck 不停播），
+    /// 目标超出已播区间（不在缓冲内）跳过，可远程关。
+    /// 不做「偏差≤2 秒不 seek」：名义位置掩盖内容偏移，偏差测不出
+    /// 真偏移，加阈值会把歌词错位放回来。
+    private func resyncSeek(_ transition: ActiveTransition, nominal: TimeInterval) {
+        let deck = activeDeck
+        guard RemoteControl.shared.automixResyncEnabled else {
+            PlaybackDiagnostics.note("automix resync skip \(transition.identifier) remote-off")
+            return
+        }
+        // 已播区间门控：incoming 从 incomingStartTime 起播、transition
+        // 期间一直在播，名义位置应落在该区间内；超出说明位置异常
+        // （不在缓冲区间），跳过校正不冒险 seek 到未缓冲处。
+        let playedCeiling = transition.plan.incomingStartTime
+            + transition.plan.duration + 5
+        guard deck.state == .playing, nominal <= playedCeiling else {
+            PlaybackDiagnostics.note("automix resync skip \(transition.identifier) "
+                + "state=\(deck.state) nominal=\(Int(nominal)) ceiling=\(Int(playedCeiling))")
+            return
+        }
+        PlaybackDiagnostics.note("automix resync seek \(transition.identifier) "
+            + "in=\(Int(transition.plan.incomingStartTime)) expect=\(Int(nominal))")
+        #if os(iOS)
+        var taskID: UIBackgroundTaskIdentifier = .invalid
+        taskID = UIApplication.shared.beginBackgroundTask(
+            withName: "Uaena.AutoMixResync") {
+            if taskID != .invalid {
+                UIApplication.shared.endBackgroundTask(taskID)
+                taskID = .invalid
+            }
+        }
+        if UIApplication.shared.applicationState != .active,
+           SettingsManager.shared.backgroundTransitionKeepAlive {
+            resyncKeepAlive.update(needed: true)
+        }
+        #endif
+        let itemID = deck.itemID
+        let startedAt = ContinuousClock.now
+        deck.seek(to: nominal)
+        resyncWatchdog?.cancel()
+        resyncWatchdog = Task { @MainActor [weak self, weak deck] in
+            // 轮询完成/超时：3 秒未落稳放弃校正，全程落日志带耗时。
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard let self, let deck, deck.itemID == itemID else { break }
+                let elapsed = startedAt.duration(to: .now)
+                if !deck.isSeekPending {
+                    PlaybackDiagnostics.note("automix resync done \(transition.identifier) "
+                        + "expect=\(Int(nominal)) elapsed=\(elapsed)")
+                    break
+                }
+                if elapsed >= .seconds(3) {
+                    deck.abandonPendingSeek()
+                    PlaybackDiagnostics.note("automix resync timeout \(transition.identifier) "
+                        + "expect=\(Int(nominal)) elapsed=\(elapsed) abandon-keep-playing")
+                    break
+                }
+            }
+            #if os(iOS)
+            self?.resyncKeepAlive.update(needed: false)
+            if taskID != .invalid {
+                UIApplication.shared.endBackgroundTask(taskID)
+            }
+            #endif
+        }
     }
 
     func failPrepared(

@@ -32,6 +32,7 @@ struct LegacyGlassBackground<S: Shape>: View {
     var extraFaceOpacity: Double = 0
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var backgroundStore = UaenaBackgroundStore.shared
+    @ObservedObject private var performance = PerformanceMonitor.shared
     private var transparency: Double {
         min(max(backgroundStore.globalParams.glassTransparency, 0), 1)
     }
@@ -75,7 +76,8 @@ struct LegacyGlassBackground<S: Shape>: View {
         #else
         // 高透明（≥95%，默认 98%）跳过 backdrop 材质：肉眼无差，
         // 省掉每块玻璃一次全屏采样模糊（发热/掉帧主因之一）。
-        if transparency < 0.95 {
+        // 153：温度 serious+ 强制跳过材质层（只改参数不拆视图）。
+        if transparency < 0.95, performance.thermalTier < 1 {
             shape.fill(.ultraThinMaterial).opacity(1 - transparency * 0.92)
         } else {
             shape.fill(Color.clear)

@@ -174,8 +174,7 @@ struct CustomAudioSource: AudioSource {
         let deadline = QualityRace.Deadline(after: goal.spatial ? min(window, QualityRace.spatialWindow) : window,
                                             within: outer)
         let rounds = Set(states.filter { !$0.done }.flatMap { $0.tokens.map(Self.round(of:)) }).sorted(by: >)
-        PlaybackDiagnostics.note("  race \(entries.count) entries, rounds \(rounds): "
-            + entries.prefix(4).map(\.label).joined(separator: ", ") + (entries.count > 4 ? ", …" : ""))
+        // 153：竞速日志只记失败与赢家（去掉每轮开场与逐个 found）。
         var best: (stream: AudioSourceStream, score: Int)?
         for (index, round) in rounds.enumerated() {
             let active = states.filter { state in !state.done && state.tokens.contains { Self.round(of: $0) == round } }
@@ -204,6 +203,8 @@ struct CustomAudioSource: AudioSource {
             if (found.stream.quality.map { DownloadSourceSearch.rank($0) * 10 } ?? -1) >= next { break }
         }
         if let stream = best?.stream {
+            PlaybackDiagnostics.note("  race winner \(stream.pin?.sourceName ?? "?")/\(stream.pin?.platform ?? "?")"
+                + " \(stream.pin?.token ?? "?") -> \(stream.quality?.rawValue ?? "unchecked")")
             if let pin = stream.pin { await CustomSourceResults.shared.choose(query, pin) }
             return stream
         }
@@ -301,7 +302,6 @@ struct CustomAudioSource: AudioSource {
         func found(_ stream: AudioSourceStream, _ token: String) -> QualityRace.Answer<AudioSourceStream> {
             var stream = stream
             stream.pin = CustomSourcePin(sourceID: script.id, sourceName: script.name, platform: platform, token: token)
-            PlaybackDiagnostics.note("    \(entry.label) found \(token) -> \(stream.quality?.rawValue ?? "unchecked")")
             return .found(stream, stream.quality)
         }
         for (index, token) in state.tokens.enumerated() where Self.round(of: token) == round {

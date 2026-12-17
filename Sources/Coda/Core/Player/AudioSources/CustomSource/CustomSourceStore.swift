@@ -82,6 +82,11 @@ final class CustomSourceStore: ObservableObject {
     /// 手动停用/重新启用（unload）清除冷却。
     private var loadFailureCooldownUntil: [String: Date] = [:]
     private static let loadFailureCooldown: TimeInterval = 10 * 60
+    /// 153：连续加载失败计数。聚合 CF 每约 10 分钟超时重试、从未赢
+    /// 竞速（152 日志）：连续失败 3 次本进程停用该源，至下次启动或
+    /// 手动刷新/停用再启用（unload 清除）才重试，不再后台反复唤醒。
+    private var consecutiveLoadFailures: [String: Int] = [:]
+    private var processDisabledSources: Set<String> = []
     private let fileURL: URL
 
     nonisolated static var bundledStudioSourcesURL: URL? {
@@ -133,19 +138,65 @@ final class CustomSourceStore: ObservableObject {
 
     private func importBundledFreeCatalogIfNeeded(_ catalogURL: URL?, markerName: String) {
         let marker = fileURL.deletingLastPathComponent().appendingPathComponent(markerName)
-        guard let catalogURL, !FileManager.default.fileExists(atPath: marker.path) else { return }
+        guard let catalogURL else { return }
+        // 153：升版检查按构建号门控——同一构建只查一次，避免每次
+        // 启动都解码整个预置目录（启动期重活不新增）。
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let checkedKey = "uaena.presetCatalogCheckedBuild"
+        if FileManager.default.fileExists(atPath: marker.path),
+           UserDefaults.standard.string(forKey: checkedKey) == build, !build.isEmpty {
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let payload = try JSONDecoder().decode(BundledFreeCatalog.self, from: Data(contentsOf: catalogURL))
-            for item in payload.sources where !sources.contains(where: { $0.id == item.id || $0.name == item.name }) {
-                sources.append(item)
+            var changed = false
+            if !FileManager.default.fileExists(atPath: marker.path) {
+                for item in payload.sources where !sources.contains(where: { $0.id == item.id || $0.name == item.name }) {
+                    sources.append(item)
+                    changed = true
+                }
+                try Data().write(to: marker, options: .atomic)
             }
-            sources = Self.enabledFirst(sources)
-            try JSONEncoder().encode(sources).write(to: fileURL, options: .atomic)
-            try Data().write(to: marker, options: .atomic)
+            // 153：预置源升版通道。此前只首次导入，App 更新带的
+            // 新版预置（如 Dialen v1.0.13）到不了老安装。只升
+            // preset-* 且无来源链接（未被自动更新接管）、包内版本
+            // 严格更新的条目，保留用户启用状态；其余一律不动。
+            for item in payload.sources where item.id.hasPrefix("preset-") {
+                guard let index = sources.firstIndex(where: { $0.id == item.id }),
+                      sources[index].sourceURL == nil,
+                      Self.isNewerVersion(item.version, than: sources[index].version)
+                else { continue }
+                var upgraded = item
+                upgraded.isEnabled = sources[index].isEnabled
+                upgraded.importedAt = sources[index].importedAt
+                sources[index] = upgraded
+                changed = true
+                RunLog.info(.source, "预置音源升版 \(item.name) → \(item.version)")
+            }
+            if changed {
+                sources = Self.enabledFirst(sources)
+                try JSONEncoder().encode(sources).write(to: fileURL, options: .atomic)
+            }
+            UserDefaults.standard.set(build, forKey: checkedKey)
         } catch {
             Self.log.error("free catalog import failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// 数字分段比较（忽略 v 前缀与非数字后缀），如 v1.0.13 > v1.0.11。
+    private static func isNewerVersion(_ candidate: String, than current: String) -> Bool {
+        func parts(_ version: String) -> [Int] {
+            version.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        }
+        let a = parts(candidate), b = parts(current)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0
+            let y = i < b.count ? b[i] : 0
+            if x != y { return x > y }
+        }
+        return false
     }
 
     private func importBundledCatalogIfNeeded(_ catalogURL: URL?, markerName: String) {
@@ -385,6 +436,13 @@ final class CustomSourceStore: ObservableObject {
         if let pending = loading[id] { return try await pending.task.value }
         guard let source = sources.first(where: { $0.id == id }) else { throw LXScriptRuntime.RuntimeError.notLoaded }
         if runtimes[id] != nil { return source.capabilities ?? [:] }
+        if processDisabledSources.contains(id) {
+            throw LXScriptRuntime.RuntimeError.initTimedOut
+        }
+        // 153：聚合 CF 温度 serious+ 不重试（后台偏热尤其），其余源照常。
+        if id == "preset-juhe", PerformanceMonitor.shared.thermalTier >= 1 {
+            throw LXScriptRuntime.RuntimeError.initTimedOut
+        }
         if let until = loadFailureCooldownUntil[id], until > Date() {
             throw LXScriptRuntime.RuntimeError.initTimedOut
         }
@@ -407,6 +465,7 @@ final class CustomSourceStore: ObservableObject {
             // A newer import, reload or removal replaced this load while it ran.
             guard loading[id]?.token == token else { throw LXScriptRuntime.RuntimeError.notLoaded }
             loading[id] = nil
+            consecutiveLoadFailures[id] = nil
             runtimes[id] = runtime
             statuses[id] = capabilities.isEmpty ? .failed(String(localized: "脚本没有声明可用的平台")) : .ready
             if capabilities.isEmpty {
@@ -430,6 +489,12 @@ final class CustomSourceStore: ObservableObject {
                 loading[id] = nil
                 statuses[id] = .failed(error.localizedDescription)
                 loadFailureCooldownUntil[id] = Date().addingTimeInterval(Self.loadFailureCooldown)
+                let failures = (consecutiveLoadFailures[id] ?? 0) + 1
+                consecutiveLoadFailures[id] = failures
+                if failures >= 3 {
+                    processDisabledSources.insert(id)
+                    RunLog.warning(.source, "音源 \(source.name) 连续失败 \(failures) 次，本次运行停用（手动刷新可重试）")
+                }
             }
             Self.log.error("load script=\(source.name, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
             RunLog.error(.source, "音源 \(source.name) 加载失败：\(RunLog.describe(error))")
@@ -444,6 +509,8 @@ final class CustomSourceStore: ObservableObject {
         loading[id] = nil
         runtimes.removeValue(forKey: id)?.close()
         loadFailureCooldownUntil[id] = nil
+        consecutiveLoadFailures[id] = nil
+        processDisabledSources.remove(id)
         statuses[id] = .idle
         updateNotices[id] = nil
     }

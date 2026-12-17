@@ -302,6 +302,19 @@ struct IOSMiniPlayerBar: View {
         .padding(.horizontal, presentation.isInline ? 8 : 12)
         .padding(.vertical, presentation.isInline ? 3 : 6)
         .frame(maxWidth: .infinity)
+        // 153：封面取色微 tint（复用 ArtworkPalette 缓存，只读已缓存
+        // 封面、不触发下载/解码；无缓存时无 tint）。
+        .background {
+            if let tint = artworkTint {
+                Capsule(style: .continuous).fill(tint.opacity(0.08))
+            }
+        }
+    }
+
+    private var artworkTint: Color? {
+        guard let url = player.currentTrack?.album.picUrl?.resizedImageURL(128),
+              let image = ImageCache.shared.cachedImage(for: url) else { return nil }
+        return ArtworkPalette.extract(from: image, cacheKey: url.absoluteString).primary
     }
 
     private var trackSummary: some View {
@@ -311,8 +324,8 @@ struct IOSMiniPlayerBar: View {
                     width: artworkSize,
                     height: artworkSize
                 )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.miniCover, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.currentTrack?.name ?? String(localized: "未在播放"))

@@ -25,6 +25,9 @@ public final class LogUploader {
     private var timer: Timer?
     private var uploading = false
     private var cooldownUntil: Date?   // 0.6.32: 失败冷却2分钟（0.6.33 由10分钟缩短，日志断半天太久）
+    /// 153：后台定时上报降频（每分钟→5 分钟）；进后台/退非活跃/
+    /// 回前台/远程指令的即时上报不受影响，崩前日志照常送出。
+    private var lastUploadAt: Date?
     /// 远程配置可覆盖开关；nil 表示听本机设置。
     var remoteEnabled: Bool?
 
@@ -85,6 +88,13 @@ public final class LogUploader {
     func upload(reason: String, force: Bool = false) async {
         guard isEnabled || force, !uploading else { return }
         if !force, let cooldownUntil, Date() < cooldownUntil { return }
+        #if os(iOS)
+        if !force, reason == "定时",
+           UIApplication.shared.applicationState == .background,
+           let lastUploadAt, Date().timeIntervalSince(lastUploadAt) < 300 {
+            return
+        }
+        #endif
         uploading = true
         defer { uploading = false }
         guard let data = try? Data(contentsOf: RunLog.fileURL), !data.isEmpty else { return }
@@ -130,6 +140,7 @@ public final class LogUploader {
             UserDefaults.standard.set(sliceStart + sentSlice, forKey: Self.offsetKey)
         }
         cooldownUntil = nil
+        lastUploadAt = Date()
         UserDefaults.standard.set(data.count, forKey: Self.offsetKey)
         RunLog.info(.app, "运行日志已上报后台（\(reason)，\(sent) 字节，\(total) 块）")
     }

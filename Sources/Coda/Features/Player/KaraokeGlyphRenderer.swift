@@ -162,8 +162,11 @@ struct KaraokeGlyphRenderer {
             context.setAlpha(0.28)
             context.draw(tile.image, in: rect)
             if state.reveal > 0 {
+                // 153：辉光参数微调（0.24→0.22）；温度 serious+ 减模糊
+                // 至 0.12（已缓存的辉光图不重建，新行起生效）。
+                let glowBlur: CGFloat = PerformanceMonitor.shared.thermalTier >= 1 ? 0.12 : 0.22
                 let glow = state.glow > 0.004
-                    ? tile.glow.glow(for: tile, blur: size * 0.24, scale: tileScale) : nil
+                    ? tile.glow.glow(for: tile, blur: size * glowBlur, scale: tileScale) : nil
                 // Glow rect in the same translated/scaled space as `rect`.
                 let glowRect = glow.map {
                     CGRect(x: $0.rect.minX - tile.rect.midX, y: $0.rect.minY - tile.rect.midY,

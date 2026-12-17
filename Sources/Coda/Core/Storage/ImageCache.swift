@@ -362,6 +362,9 @@ actor ImageCache {
 
     /// Existing views may finish loading their image, but requests started
     /// before the clear cannot refill either disk or memory caches afterwards.
+    /// 153：内存警告时只清内存层（磁盘缓存与正在播放的 deck 不动）。
+    nonisolated func clearMemoryCache() { memory.removeAllObjects() }
+
     func clear() throws {
         generation += 1
         diskBytes = 0

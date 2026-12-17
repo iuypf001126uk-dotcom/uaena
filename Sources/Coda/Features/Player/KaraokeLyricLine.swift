@@ -353,6 +353,18 @@ final class KaraokeLineView: UIView {
             name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resumeRendering),
             name: UIApplication.didBecomeActiveNotification, object: nil)
+        // 153：温度 serious+ 逐字降 30fps。
+        NotificationCenter.default.addObserver(self, selector: #selector(thermalTierChanged),
+            name: .uaenaThermalTierChanged, object: nil)
+    }
+
+    @objc private func thermalTierChanged() { applyThermalFrameRate() }
+
+    private func applyThermalFrameRate() {
+        guard let displayLink else { return }
+        displayLink.preferredFrameRateRange = PerformanceMonitor.shared.thermalTier >= 1
+            ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -430,7 +442,9 @@ final class KaraokeLineView: UIView {
         let link = CADisplayLink(target: linkTarget, selector: #selector(KaraokeLineLinkTarget.step(_:)))
         // The link alone sets the cadence: a second timer check here dropped
         // every callback that arrived a fraction early, halving the rate.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.preferredFrameRateRange = PerformanceMonitor.shared.thermalTier >= 1
+            ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

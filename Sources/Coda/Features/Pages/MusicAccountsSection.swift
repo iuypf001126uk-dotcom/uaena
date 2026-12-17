@@ -314,10 +314,13 @@ struct StatusDot: View {
     let help: String
     let accessibilityLabel: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // The timeline is paused unless the dot is breathing.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPulsing)) { context in
+        // 153：后台暂停推进（只停推进不拆视图，回前台恢复）。
+        TimelineView(.animation(minimumInterval: 1.0 / 30,
+                                paused: !isPulsing || scenePhase == .background)) { context in
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
