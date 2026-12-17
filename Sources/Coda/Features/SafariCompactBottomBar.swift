@@ -429,8 +429,8 @@ struct MergeBottomBar: View {
             circleButton(tab: .library)
         }
         .padding(5)
-        // 154：合并态 extraFaceOpacity 与两栏 0.02 统一（153 为 0.10）。
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.02))
+        // 154：合并态 extraFaceOpacity 与两栏 0.06 统一（153 为 0.10）。
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.06))
     }
 
     private func miniBar(presentation: IOSMiniPlayerBar.Presentation) -> some View {

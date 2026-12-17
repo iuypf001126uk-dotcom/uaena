@@ -710,15 +710,30 @@ private struct PlaybackSourceAccountHeader: View {
     }
 }
 
-/// 高透毛玻璃弹窗背景（iOS 16.4+ presentationBackground，低版本回退材质）。
+/// 音源优选 sheet 背景（154 修透底）：原 ultraThinMaterial 0.55 太透，
+/// 表单滚动底又被 pageFormStyle 隐藏，底下播放页歌词大字透出来与
+/// 说明文字重叠看不清。改与导航栏/通知卡同一套高透毛玻璃：
+/// regularMaterial 强模糊（歌词糊掉不打架）+ 半透明 tint 面
+/// （浅色白 0.38/深色黑 0.38，与通知卡深色半透明同档），
+/// 不是死白全不透明，说明文字深浅模式都清晰；圆角 28 不变。
 private struct UaenaHighTransparencySheet: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var glassBackground: some View {
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+            Rectangle().fill((colorScheme == .dark ? Color.black : Color.white).opacity(0.38))
+        }
+        .ignoresSafeArea()
+    }
+
     func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             content
-                .presentationBackground(.ultraThinMaterial.opacity(0.55))
+                .presentationBackground { glassBackground }
                 .presentationCornerRadius(28)
         } else {
-            content.background(.ultraThinMaterial.opacity(0.55))
+            content.background { glassBackground }
         }
     }
 }
