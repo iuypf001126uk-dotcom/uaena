@@ -31,9 +31,12 @@ struct LibraryShortcut: Identifiable {
     var id: String { icon }
 }
 
-/// Every signed-in platform at the top of the library at once: the avatars on
-/// the left, the platforms' marks and the first account's name on the right,
-/// then the shortcuts. The accounts are shown, not tapped.
+/// 161 音乐库顶部（用户 2026-12-18 两图定版）：一排平台账号头像
+/// （设置里选了几个音乐平台就出现几个，全选全显、没选不显、一个
+/// 都没选整排不显示），头像右下角平台徽标、下方平台名，当前平台
+/// 红色描边圈+加粗，未登录灰色默认头像；功能入口（云盘/最近/下载
+/// 与更多里的收藏/播客/听歌报告等）排在头像排下方。点头像切换
+/// 当前平台，沿用现有账号切换逻辑。
 struct LibraryAccountHeader: View {
     typealias Entry = LibraryAccountEntry
 
@@ -43,210 +46,173 @@ struct LibraryAccountHeader: View {
     let onCloud: () -> Void
     let onRecents: () -> Void
     let onDownloads: () -> Void
-    /// Shortcuts that sit behind "more" where the row is narrow.
     let extras: [LibraryShortcut]
 
+    @ObservedObject private var aggregate = AggregateMode.shared
+    @ObservedObject private var account = AccountStore.shared
     @State private var width: CGFloat = 0
-    @State private var shortcutsWidth: CGFloat = 0
-    /// The labeled rows' natural widths, read off `shortcutRulers`.
-    @State private var fullRowWidth: CGFloat = .infinity
-    @State private var mainRowWidth: CGFloat = .infinity
 
-    /// The avatar's side, which is also the right column's height: the platform
-    /// line sits on the avatar's top edge and the shortcuts on its bottom edge.
     static var height: CGFloat { 100 }
-    /// From this width on, every account's avatar is laid out side by side.
-    private static let wideWidth: CGFloat = 600
 
-    private var isWide: Bool { width >= Self.wideWidth }
+    /// 设置里选中的平台：已启用且已登录或以游客选中的平台，
+    /// 按用户平台顺序。酷我等未预置插件不在注册表里，不会出现。
+    private var selectedProviders: [MusicProvider] { aggregate.browsingProviders }
+    private var currentProvider: MusicProvider? {
+        if selectedProviders.contains(account.provider) { return account.provider }
+        return selectedProviders.first
+    }
+    private func entry(for provider: MusicProvider) -> Entry? {
+        entries.first { $0.provider == provider }
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.component) {
-            LibraryAvatarStack(entries: entries, side: Self.height, fansOut: isWide)
-            VStack(alignment: .leading, spacing: 0) {
-                platformLine
-                Spacer(minLength: 2)
-                nameLine
-                Spacer(minLength: 2)
-                shortcuts
+        VStack(alignment: .center, spacing: 14) {
+            if !selectedProviders.isEmpty {
+                avatarRow
+                if let current = currentProvider,
+                   let nickname = entry(for: current)?.nickname,
+                   !nickname.isEmpty {
+                    Text(nickname)
+                        .font(.system(size: 20, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            } else {
+                Button(action: onLogin) {
+                    Text("登录 Coda")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            functionGrid
         }
-        .frame(height: Self.height)
+        .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    @ViewBuilder
-    private var platformLine: some View {
-        Group {
-            if entries.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(entries) { PlatformMark(provider: $0.provider, size: 16) }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(entries.map(\.provider.name).joined(separator: "、"))
-            } else if let provider = entries.first?.provider {
-                HStack(spacing: 6) {
-                    PlatformMark(provider: provider, size: 16)
-                    Text(provider.name)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            } else {
-                HStack(spacing: 6) {
-                    AppIconImage(cornerRadius: 4)
-                        .frame(width: 16, height: 16)
-                        .accessibilityHidden(true)
-                    Text(verbatim: "Coda")
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
+    private var avatarRow: some View {
+        let count = max(selectedProviders.count, 1)
+        let available = width > 0 ? width : 360
+        let itemWidth = min(88, max(62, (available - CGFloat(count - 1) * 12) / CGFloat(count)))
+        let side = min(72, max(52, itemWidth - 14))
+        return HStack(alignment: .top, spacing: 12) {
+            Spacer(minLength: 0)
+            ForEach(selectedProviders, id: \.self) { provider in
+                avatarItem(provider, side: side, itemWidth: itemWidth)
             }
+            Spacer(minLength: 0)
         }
-        .frame(height: 16)
-        .foregroundStyle(.secondary)
     }
 
-    @ViewBuilder
-    private var nameLine: some View {
-        if let first = entries.first {
-            Text(first.nickname)
-                .font(.system(size: 22, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .truncationMode(.tail)
-        } else {
-            Button(action: onLogin) {
-                Text("登录 Coda")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.accent)
+    private func avatarItem(_ provider: MusicProvider, side: CGFloat,
+                            itemWidth: CGFloat) -> some View {
+        let isCurrent = provider == currentProvider
+        let accountEntry = entry(for: provider)
+        return Button {
+            select(provider)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        if let url = accountEntry?.avatarURL.flatMap(URL.init(string:)) {
+                            CachedAsyncImage(url: url) { placeholder(side: side) }
+                        } else {
+                            placeholder(side: side)
+                        }
+                    }
+                    .frame(width: side, height: side)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle().strokeBorder(
+                            isCurrent ? Color.red : Color.primary.opacity(0.08),
+                            lineWidth: isCurrent ? 3 : 1))
+                    PlatformMark(provider: provider, size: 18)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(.background))
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                        .offset(x: 4, y: 4)
+                }
+                Text(provider.name)
+                    .font(.system(size: 13, weight: isCurrent ? .bold : .regular))
+                    .foregroundStyle(isCurrent ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(width: itemWidth)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(provider.name)
+        .accessibilityValue(isCurrent ? "当前平台" : "")
+    }
+
+    private func placeholder(side: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(Color.primary.opacity(0.10))
+            Image(systemName: "person.fill")
+                .font(.system(size: side * 0.42))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 点头像切换当前平台：已登录账号设为默认上下文并启用；
+    /// 未登录（游客选中）点头像走登录。
+    private func select(_ provider: MusicProvider) {
+        guard provider != currentProvider else { return }
+        guard let item = aggregate.account(of: provider) else {
+            onLogin()
+            return
+        }
+        Task {
+            aggregate.setEnabled(true, provider: provider)
+            try? await MusicAccountManager.shared.makeBase(item)
+            await aggregate.refresh(force: true)
+        }
+    }
+
+    /// 功能入口排在头像排下方：云盘/最近/下载 + 更多里的全部入口
+    /// 一并平铺，图标+文字胶囊，窄屏 4 列、宽屏一排，不挤歌单区。
+    private var functionGrid: some View {
+        let columns = width >= 600 ? 7 : 4
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns),
+            spacing: 10
+        ) {
+            functionItem(title: String(localized: "云盘"), icon: "icloud",
+                         disabled: !hasCloud, action: onCloud)
+            functionItem(title: String(localized: "最近"), icon: "clock",
+                         action: onRecents)
+            functionItem(title: String(localized: "下载"), icon: "arrow.down",
+                         action: onDownloads)
+            ForEach(extras) { extra in
+                functionItem(title: extra.title, icon: extra.icon, action: extra.action)
+            }
+        }
+    }
+
+    private func functionItem(title: String, icon: String,
+                              disabled: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .libraryGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-    }
-
-    /// The widest row that fits: every shortcut labeled, then the three main ones
-    /// labeled with the rest behind "more", then four equally spaced circles.
-    ///
-    /// Not a `ViewThatFits`: it rebuilds its candidates on every measurement, and
-    /// on iOS 18 a `Menu` among them invalidates the layout each time it is
-    /// rebuilt. The library tab stays mounted, so that loop held the main thread
-    /// at 100% CPU on every page from launch on. Static labels are measured
-    /// instead, and only the row on screen is ever built.
-    private var shortcuts: some View {
-        Group {
-            if fullRowWidth <= shortcutsWidth {
-                labeledRow(includingExtras: true)
-            } else if mainRowWidth <= shortcutsWidth {
-                labeledRow(includingExtras: false)
-            } else {
-                circleRow
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        // `minWidth: 0` keeps a wide row from stretching the width it is chosen by.
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shortcutsWidth = $0 }
-        .background { shortcutRulers }
-    }
-
-    private var shortcutRulers: some View {
-        ZStack {
-            labeledRowRuler(includingExtras: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { fullRowWidth = $0 }
-            labeledRowRuler(includingExtras: false)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainRowWidth = $0 }
-        }
-        .hidden()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// `labeledRow`'s size without its buttons, menu and glass.
-    private func labeledRowRuler(includingExtras: Bool) -> some View {
-        HStack(spacing: Self.labeledRowSpacing) {
-            LibraryShortcutCapsuleLabel(title: String(localized: "云盘"), icon: "icloud")
-            LibraryShortcutCapsuleLabel(title: String(localized: "最近"), icon: "clock")
-            LibraryShortcutCapsuleLabel(title: String(localized: "下载"), icon: "arrow.down")
-            if includingExtras {
-                ForEach(extras) { LibraryShortcutCapsuleLabel(title: $0.title, icon: $0.icon) }
-            } else if !extras.isEmpty {
-                Color.clear.frame(width: LibraryShortcutCapsule.height, height: LibraryShortcutCapsule.height)
-            }
-        }
-        .fixedSize()
-    }
-
-    private static let labeledRowSpacing: CGFloat = 8
-
-    // These push a page: static glass with a press scale, since interactive glass
-    // keeps animating its touch response under the push on iOS 26.
-    private func labeledRow(includingExtras: Bool) -> some View {
-        HStack(spacing: Self.labeledRowSpacing) {
-            cloudButton { LibraryShortcutCapsule(title: String(localized: "云盘"), icon: "icloud") }
-            Button(action: onRecents) { LibraryShortcutCapsule(title: String(localized: "最近"), icon: "clock") }
-                .buttonStyle(.pressable)
-            Button(action: onDownloads) { LibraryShortcutCapsule(title: String(localized: "下载"), icon: "arrow.down") }
-                .buttonStyle(.pressable)
-            if includingExtras {
-                ForEach(extras) { extra in
-                    Button(action: extra.action) { LibraryShortcutCapsule(title: extra.title, icon: extra.icon) }
-                        .buttonStyle(.pressable)
-                }
-            } else if !extras.isEmpty {
-                moreMenu(side: LibraryShortcutCapsule.height)
-            }
-        }
-        .fixedSize()
-    }
-
-    private var circleRow: some View {
-        // Equal gaps between the circles, so the row fills the column's width.
-        HStack(spacing: 0) {
-            cloudButton { LibraryShortcutCircle(icon: "icloud") }
-            Spacer(minLength: 8)
-            Button(action: onRecents) { LibraryShortcutCircle(icon: "clock") }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("最近")
-            Spacer(minLength: 8)
-            Button(action: onDownloads) { LibraryShortcutCircle(icon: "arrow.down") }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("下载")
-            if !extras.isEmpty {
-                Spacer(minLength: 8)
-                moreMenu(side: 48)
-            }
-        }
-    }
-
-    private func cloudButton(@ViewBuilder label: () -> some View) -> some View {
-        Button(action: onCloud, label: label)
-            .buttonStyle(.pressable)
-            .disabled(!hasCloud)
-            .opacity(hasCloud ? 1 : 0.4)
-            .accessibilityLabel("云盘")
-            .accessibilityIdentifier("profileCloud")
-    }
-
-    private func moreMenu(side: CGFloat) -> some View {
-        Menu {
-            ForEach(extras) { extra in
-                Button(action: extra.action) { Label(extra.title, systemImage: extra.icon) }
-            }
-        } label: {
-            LibraryShortcutCircle(icon: "ellipsis", interactive: true, side: side)
-        }
-        #if os(macOS)
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        #endif
-        .accessibilityLabel("更多操作")
+        .buttonStyle(.pressable)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityLabel(title)
     }
 }
 
@@ -306,58 +272,5 @@ extension View {
         compatGlass(interactive: interactive, in: shape)
             .contentShape(shape)
         #endif
-    }
-}
-
-/// Every signed-in account's avatar, the first one in front. Wide, they all sit
-/// side by side; narrow, at most two peek out from behind the first. Shown only:
-/// the stack takes no taps.
-private struct LibraryAvatarStack: View {
-    typealias Entry = LibraryAccountEntry
-
-    let entries: [Entry]
-    let side: CGFloat
-    let fansOut: Bool
-
-    private var step: CGFloat { fansOut ? side * 0.4 : 14 }
-    private var shownBehind: Int { min(max(entries.count - 1, 0), fansOut ? entries.count : 2) }
-
-    var body: some View {
-        let behind = shownBehind
-        ZStack(alignment: .leading) {
-            if entries.isEmpty {
-                placeholder
-                    .frame(width: side, height: side)
-                    .clipShape(Circle())
-            }
-            ForEach(Array(entries.prefix(behind + 1).enumerated()), id: \.element.id) { depth, entry in
-                avatar(entry)
-                    .frame(width: side, height: side)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(.background, lineWidth: depth == 0 ? 0 : 2))
-                    .scaleEffect(fansOut ? 1 : 1 - CGFloat(depth) * 0.12, anchor: .trailing)
-                    .offset(x: CGFloat(depth) * step)
-                    .opacity(fansOut || depth == 0 ? 1 : 0.75 - Double(depth) * 0.15)
-                    .zIndex(Double(entries.count - depth))
-            }
-        }
-        .frame(width: side + CGFloat(behind) * step, height: side, alignment: .leading)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: fansOut)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entries.isEmpty ? String(localized: "未登录") : entries.map(\.nickname).joined(separator: "、"))
-    }
-
-    @ViewBuilder
-    private func avatar(_ entry: Entry) -> some View {
-        CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) { placeholder }
-    }
-
-    private var placeholder: some View {
-        ZStack {
-            Rectangle().fill(.quaternary)
-            Image(systemName: "person.fill")
-                .font(.system(size: side * 0.4))
-                .foregroundStyle(.secondary)
-        }
     }
 }

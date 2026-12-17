@@ -12,6 +12,7 @@ struct QupuDetailView: View {
     @State var instrument: QupuInstrument
 
     @EnvironmentObject private var player: PlayerService
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
     @ObservedObject private var store = QupuStore.shared
     @StateObject private var metronome = QupuMetronome()
@@ -47,6 +48,11 @@ struct QupuDetailView: View {
     /// 160 锚定映射缓存（小节/行各一份，输入变化时重建，不每帧算匹配）。
     @State private var barAnchor: QupuAnchorMap?
     @State private var lineAnchor: QupuAnchorMap?
+    /// 161 性能：版本小节只在谱/移调/修改版变化时生成一次并缓存。
+    /// 此前 versions 是计算属性，50fps 平滑时钟每次重绘都会把
+    /// 全部版本的 49 小节重新生成多遍，主线程被打满（160 日志
+    /// 05:58–06:00 CPU 86%–95%、主线程最高 94%）。
+    @State private var cachedVersions: [QupuScoreVersion] = []
     private var isLandscape: Bool { viewport.width > viewport.height && viewport.height > 0 }
     private var compactHeight: Bool { viewport.height > 0 && viewport.height < 520 }
     private var contentMaxWidth: CGFloat { isPad ? (isLandscape ? 1180 : 980) : .infinity }
@@ -88,9 +94,15 @@ struct QupuDetailView: View {
         guard let track = player.currentTrack else { return false }
         return entry.matches(trackName: track.name, artistNames: track.artistNames)
     }
-    private var versions: [QupuScoreVersion] {
-        guard let score else { return [] }
-        return QupuVersionBuilder.versions(
+    private var versions: [QupuScoreVersion] { cachedVersions }
+    private var versionsKey: String {
+        let edited = store.editedScores[entry.id]
+        return "\(score?.lines.count ?? -1)|\(transpose)|\(edited?.hashValue ?? 0)"
+            + "|\(store.transcribedCustomNames[entry.id] ?? "")"
+    }
+    private func refreshVersions() {
+        guard let score else { cachedVersions = []; return }
+        cachedVersions = QupuVersionBuilder.versions(
             entry: entry, score: score, transpose: transpose,
             edited: store.editedScores[entry.id],
             transcribedCustomName: store.transcribedCustomNames[entry.id])
@@ -278,6 +290,7 @@ struct QupuDetailView: View {
             if instrument == .sing { kind = .chord }
             if let loaded = await store.score(for: entry) {
                 score = loaded
+                refreshVersions()
                 if let tempo = loaded.tempo ?? entry.tempo {
                     metronome.bpm = Double(tempo)
                 }
@@ -315,24 +328,35 @@ struct QupuDetailView: View {
             smoothPosition = rawTimelinePosition
             var last = Date()
             while !Task.isCancelled {
+                // 161 后台不推进平滑时钟：谱页留在层级里时 50fps
+                // 循环曾在后台继续打满主线程（日志后台主线程 94%）。
+                if scenePhase != .active {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    last = Date()
+                    continue
+                }
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 if Task.isCancelled { break }
                 let now = Date()
                 let dt = min(max(now.timeIntervalSince(last), 0), 0.2)
                 last = now
                 let target = rawTimelinePosition
+                let next: Double
                 if previewPlaying {
-                    smoothPosition = target
+                    next = target
                 } else if isCurrentSong && player.isPlaying {
                     // 预测+低通校正：真实位置约 80ms 一报，插值后连续推进。
                     let predicted = smoothPosition + dt
                     let drift = target - predicted
-                    smoothPosition = abs(drift) > 1.2 ? target : predicted + drift * 0.18
-                } else if abs(smoothPosition - target) > 0.002 {
-                    smoothPosition = target
+                    next = abs(drift) > 1.2 ? target : predicted + drift * 0.18
+                } else {
+                    next = target
                 }
+                // 数值不变不写状态，避免无谓整页重绘。
+                if abs(next - smoothPosition) > 0.001 { smoothPosition = next }
             }
         }
+        .task(id: versionsKey) { refreshVersions() }
         .task(id: anchorKey) { rebuildAnchors() }
         .task(id: isCurrentSong) {
             // 160 锚定需要同步歌词：谱页播原曲时主动加载（播放页
@@ -1367,6 +1391,7 @@ struct QupuFlowLayout: Layout {
 struct QupuNowPlayingSheet: View {
     let track: Track
     @EnvironmentObject private var player: PlayerService
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var store = QupuStore.shared
     @State private var instrument: QupuInstrument = .guitar
     @State private var showRequestSheet = false
