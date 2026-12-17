@@ -19,6 +19,11 @@ final class QupuStore: ObservableObject {
     @Published private(set) var editedScores: [String: QupuEditedScore] = [:]
     /// 每首歌上次选择的谱版本 id。
     @Published private(set) var versionChoices: [String: String] = [:]
+    /// 已请求 Uaena 扒谱的歌曲 id（本地求谱队列状态，未请求/已请求待扒；
+    /// 扒好下发缓存后由曲库逐小节数据体现为 Uaena 扒谱版（已缓存））。
+    @Published private(set) var transcribeRequestedIDs: Set<String> = []
+    /// Uaena 扒谱版自定义名（按歌 id 本地保存，远程更新不冲掉）。
+    @Published private(set) var transcribedCustomNames: [String: String] = [:]
 
     private var scoreCache: [String: QupuScore] = [:]
     private var loadedOnce = false
@@ -30,6 +35,8 @@ final class QupuStore: ObservableObject {
         static let requests = "uaena.qupu.requests"
         static let edited = "uaena.qupu.edited"
         static let versionChoices = "uaena.qupu.versionChoices"
+        static let transcribeRequested = "uaena.qupu.transcribeRequested"
+        static let transcribedNames = "uaena.qupu.transcribedNames"
     }
 
     private init() {
@@ -45,6 +52,8 @@ final class QupuStore: ObservableObject {
             editedScores = decoded
         }
         versionChoices = defaults.dictionary(forKey: Keys.versionChoices) as? [String: String] ?? [:]
+        transcribeRequestedIDs = Set(defaults.stringArray(forKey: Keys.transcribeRequested) ?? [])
+        transcribedCustomNames = defaults.dictionary(forKey: Keys.transcribedNames) as? [String: String] ?? [:]
         songs = Self.readCachedIndex() ?? QupuSeedData.index
     }
 
@@ -104,7 +113,7 @@ final class QupuStore: ObservableObject {
                 throw URLError(.badServerResponse)
             }
             let decoded = try JSONDecoder().decode([QupuSongEntry].self, from: data)
-            songs = decoded
+            songs = decoded + QupuSeedData.index.filter { seed in !decoded.contains(where: { $0.id == seed.id }) }
             loadFailed = false
             Self.writeCachedIndex(data)
             RunLog.info(.app, "曲谱曲库已更新：\(decoded.count) 首")
@@ -231,9 +240,38 @@ final class QupuStore: ObservableObject {
         UserDefaults.standard.set(versionChoices, forKey: Keys.versionChoices)
     }
 
+    // MARK: - 让 Uaena 扒谱（157 轻量预留：本地记录请求+状态+缓存口径，
+    // 不假装实时连通；真连通还差求谱队列上传/接收/扒好下发通道）
+
+    /// 点「让 Uaena 扒谱」：只记录请求（歌名/歌手/歌曲标识）到本地
+    /// 求谱队列并置「已请求 Uaena 扒谱」状态；扒好后谱按歌曲 id
+    /// 缓存本地（及远程曲库），下次直接用缓存，不重复扒。
+    func requestTranscribe(_ entry: QupuSongEntry) {
+        transcribeRequestedIDs.insert(entry.id)
+        UserDefaults.standard.set(Array(transcribeRequestedIDs),
+                                  forKey: Keys.transcribeRequested)
+        submitRequest(title: entry.title, artist: entry.artist, songID: entry.id)
+    }
+
+    func hasRequestedTranscribe(songID: String) -> Bool {
+        transcribeRequestedIDs.contains(songID)
+    }
+
+    /// 扒完的版本名可自定义：本地保存，显示改后名；传 nil/空恢复默认
+    /// 「Uaena 扒谱版」。改名不影响谱数据与缓存，远程更新不冲掉。
+    func setTranscribedCustomName(songID: String, name: String?) {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed == "Uaena 扒谱版" {
+            transcribedCustomNames.removeValue(forKey: songID)
+        } else {
+            transcribedCustomNames[songID] = trimmed
+        }
+        UserDefaults.standard.set(transcribedCustomNames, forKey: Keys.transcribedNames)
+    }
+
     // MARK: - 求谱（先本地记录，服务器接口就绪后可上报；不含账号信息）
 
-    func submitRequest(title: String, artist: String) {
+    func submitRequest(title: String, artist: String, songID: String? = nil) {
         let defaults = UserDefaults.standard
         var list = defaults.stringArray(forKey: Keys.requests) ?? []
         let item = "\(title) - \(artist)"
@@ -245,8 +283,9 @@ final class QupuStore: ObservableObject {
             request.httpMethod = "POST"
             request.timeoutInterval = 10
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try? JSONSerialization.data(
-                withJSONObject: ["title": title, "artist": artist])
+            var payload: [String: String] = ["title": title, "artist": artist]
+            if let songID { payload["songID"] = songID }
+            request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
             _ = try? await URLSession.shared.data(for: request)
         }
     }

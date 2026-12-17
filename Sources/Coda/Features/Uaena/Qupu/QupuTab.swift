@@ -223,6 +223,8 @@ struct QupuTabScoreView: View {
     /// 当前小节内游标拍位 0...1。
     var cursorFraction: Double = 0
     var onTapChord: (String) -> Void = { _ in }
+    @Environment(\.colorScheme) private var colorScheme
+    private var ink: Color { colorScheme == .dark ? .white : .black }
 
     var body: some View {
         GeometryReader { proxy in
@@ -262,8 +264,7 @@ struct QupuTabScoreView: View {
             }
         }
         .frame(width: width, height: 218)
-        .background(Color.black.opacity(GlassSurfaceStyle.scoreSurfaceOpacity),
-                    in: RoundedRectangle(cornerRadius: 10))
+        .qupuScoreSurface()
     }
 
     private func drawRow(context: GraphicsContext, size: CGSize,
@@ -274,7 +275,7 @@ struct QupuTabScoreView: View {
         let beamY = staffBottom + 26
         let jianpuY = beamY + 30
         let lyricY = jianpuY + 26
-        let lineColor = Color.white.opacity(0.75)
+        let lineColor = ink.opacity(0.75)
         let accent = Color(red: 0.92, green: 0.36, blue: 0.36)
 
         for (offset, bar) in rowBars.enumerated() {
@@ -289,7 +290,7 @@ struct QupuTabScoreView: View {
             // 段落标签
             if let section = bar.section {
                 context.draw(Text(section).font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.55)),
+                    .foregroundColor(ink.opacity(0.55)),
                              at: CGPoint(x: x0 + 8, y: 12), anchor: .leading)
             }
             // 和弦名（红）+ 指法小图
@@ -316,10 +317,10 @@ struct QupuTabScoreView: View {
             let previousBeats = barIndex > 0 ? bars[barIndex - 1].beats : nil
             if offset == 0 || previousBeats != bar.beats {
                 context.draw(Text("\(bar.beats)").font(.system(size: 17, weight: .bold, design: .serif))
-                    .foregroundColor(.white.opacity(0.8)),
+                    .foregroundColor(ink.opacity(0.8)),
                              at: CGPoint(x: x0 + 13, y: staffTop + 12))
                 context.draw(Text("4").font(.system(size: 17, weight: .bold, design: .serif))
-                    .foregroundColor(.white.opacity(0.8)),
+                    .foregroundColor(ink.opacity(0.8)),
                              at: CGPoint(x: x0 + 13, y: staffBottom - 12))
             }
 
@@ -366,7 +367,7 @@ struct QupuTabScoreView: View {
                     for string in 0..<6 {
                         let y = staffTop + stringGap * CGFloat(string)
                         context.draw(Text("×").font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white.opacity(0.85)), at: CGPoint(x: x, y: y))
+                            .foregroundColor(ink.opacity(0.85)), at: CGPoint(x: x, y: y))
                     }
                 default:
                     let y = staffTop + stringGap * CGFloat(max(1, min(6, note.string)) - 1)
@@ -375,9 +376,9 @@ struct QupuTabScoreView: View {
                             ? "\(fret)/\(note.slideTo!)" : "\(fret)"
                         let w = CGFloat(label.count) * 8 + 4
                         context.fill(Path(CGRect(x: x - w / 2, y: y - 8, width: w, height: 16)),
-                                     with: .color(.black.opacity(0.85)))
+                                     with: .color((colorScheme == .dark ? Color.black : Color.white).opacity(0.55)))
                         context.draw(Text(label).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white), at: CGPoint(x: x, y: y))
+                            .foregroundColor(ink), at: CGPoint(x: x, y: y))
                         if note.technique == .slide {
                             var arc = Path()
                             arc.move(to: CGPoint(x: x + 6, y: y - 10))
@@ -387,7 +388,7 @@ struct QupuTabScoreView: View {
                         }
                     } else {
                         context.draw(Text("×").font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.white.opacity(0.85)), at: CGPoint(x: x, y: y))
+                            .foregroundColor(ink.opacity(0.85)), at: CGPoint(x: x, y: y))
                     }
                 }
             }
@@ -397,7 +398,7 @@ struct QupuTabScoreView: View {
                 let x = noteX(note.beat)
                 let label = (note.accidental ?? "") + (note.degree == 0 ? "0" : "\(note.degree)")
                 context.draw(Text(label).font(.system(size: 14, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.92)), at: CGPoint(x: x, y: jianpuY))
+                    .foregroundColor(ink.opacity(0.92)), at: CGPoint(x: x, y: jianpuY))
                 if note.duration <= 0.5 {
                     var underline = Path()
                     underline.move(to: CGPoint(x: x - 6, y: jianpuY + 11))
@@ -406,16 +407,16 @@ struct QupuTabScoreView: View {
                 }
                 if note.octave > 0 {
                     context.fill(Path(ellipseIn: CGRect(x: x - 1.6, y: jianpuY - 14, width: 3.2, height: 3.2)),
-                                 with: .color(.white))
+                                 with: .color(ink))
                 } else if note.octave < 0 {
                     context.fill(Path(ellipseIn: CGRect(x: x - 1.6, y: jianpuY + 14, width: 3.2, height: 3.2)),
-                                 with: .color(.white))
+                                 with: .color(ink))
                 }
             }
             // 歌词对齐行
             if !bar.lyric.isEmpty {
                 context.draw(Text(bar.lyric).font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.9)),
+                    .foregroundColor(ink.opacity(0.9)),
                              at: CGPoint(x: x0 + 10, y: lyricY), anchor: .leading)
             }
 
@@ -445,14 +446,14 @@ struct QupuTabScoreView: View {
             if step == 0 { path.move(to: CGPoint(x: px, y: y)) }
             else { path.addLine(to: CGPoint(x: px, y: y)) }
         }
-        context.stroke(path, with: .color(.white.opacity(0.9)), lineWidth: 1.6)
+        context.stroke(path, with: .color(ink.opacity(0.9)), lineWidth: 1.6)
         let tipY = down ? bottom : top
         let dir: CGFloat = down ? 1 : -1
         var arrow = Path()
         arrow.move(to: CGPoint(x: x - 5, y: tipY - dir * 8))
         arrow.addLine(to: CGPoint(x: x, y: tipY + dir * 2))
         arrow.addLine(to: CGPoint(x: x + 5, y: tipY - dir * 8))
-        context.stroke(arrow, with: .color(.white.opacity(0.9)), lineWidth: 1.8)
+        context.stroke(arrow, with: .color(ink.opacity(0.9)), lineWidth: 1.8)
     }
 
     private func drawMiniFingering(context: GraphicsContext, chord: String,
@@ -478,25 +479,25 @@ struct QupuTabScoreView: View {
             grid.move(to: CGPoint(x: left, y: y))
             grid.addLine(to: CGPoint(x: left + gridW, y: y))
         }
-        context.stroke(grid, with: .color(.white.opacity(0.55)), lineWidth: 0.8)
+        context.stroke(grid, with: .color(ink.opacity(0.55)), lineWidth: 0.8)
         if startFret == 1 {
             var nut = Path()
             nut.move(to: CGPoint(x: left, y: top))
             nut.addLine(to: CGPoint(x: left + gridW, y: top))
-            context.stroke(nut, with: .color(.white), lineWidth: 2.4)
+            context.stroke(nut, with: .color(ink), lineWidth: 2.4)
         }
         for (index, fret) in frets.enumerated() {
             let x = left + dx * CGFloat(index)
             if fret < 0 {
                 context.draw(Text("×").font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.white.opacity(0.7)), at: CGPoint(x: x, y: top - 6))
+                    .foregroundColor(ink.opacity(0.7)), at: CGPoint(x: x, y: top - 6))
             } else if fret == 0 {
                 context.stroke(Path(ellipseIn: CGRect(x: x - 2.6, y: top - 9, width: 5.2, height: 5.2)),
-                               with: .color(.white.opacity(0.85)), lineWidth: 1)
+                               with: .color(ink.opacity(0.85)), lineWidth: 1)
             } else if fret >= startFret && fret < startFret + 4 {
                 let y = top + dy * (CGFloat(fret - startFret) + 0.5)
                 context.fill(Path(ellipseIn: CGRect(x: x - 3.4, y: y - 3.4, width: 6.8, height: 6.8)),
-                             with: .color(.white))
+                             with: .color(ink))
             }
         }
     }

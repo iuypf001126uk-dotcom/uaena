@@ -31,6 +31,13 @@ struct QupuDetailView: View {
     @State private var selectedVersionID: String?
     @State private var countIn = false
     @State private var loopSection = false
+    // 157 预览时间轴：没有原曲音频时按拍速推进并如实标注，不假装播原曲。
+    @State private var previewPlaying = false
+    @State private var previewPosition: Double = 0
+    @State private var userScrolledAway = false
+    @State private var lastVisibleLine = 0
+    @State private var showTranscribeRename = false
+    @State private var transcribeRenameText = ""
 
     private var beatsPerBar: Int {
         let sig = score?.timeSignature ?? entry.timeSignature ?? "4/4"
@@ -52,7 +59,8 @@ struct QupuDetailView: View {
         guard let score else { return [] }
         return QupuVersionBuilder.versions(
             entry: entry, score: score, transpose: transpose,
-            edited: store.editedScores[entry.id])
+            edited: store.editedScores[entry.id],
+            transcribedCustomName: store.transcribedCustomNames[entry.id])
     }
     private var selectedVersion: QupuScoreVersion? {
         let all = versions
@@ -74,12 +82,35 @@ struct QupuDetailView: View {
     private var currentBarIndex: Int? {
         _ = lyricsCursor.activeIndex
         guard !bars.isEmpty else { return nil }
-        if isCurrentSong, player.duration > 0 {
-            let fraction = min(max(player.progress / player.duration, 0), 1)
-            return min(Int(fraction * Double(bars.count)), bars.count - 1)
+        if isFollowing {
+            return min(Int(timelineFraction * Double(bars.count)), bars.count - 1)
         }
         if autoScroll { return min(scrollBar, bars.count - 1) }
         return nil
+    }
+    /// 统一时间轴：真播放用实际播放位置；否则预览时间轴（标注）。
+    private var isFollowing: Bool {
+        (isCurrentSong && player.duration > 0) || previewPlaying || previewPosition > 0
+    }
+    private var isPreviewTimeline: Bool { !(isCurrentSong && player.duration > 0) && isFollowing }
+    private var timelineDuration: Double {
+        if isCurrentSong, player.duration > 0 { return player.duration }
+        let bpm = Double(tempo ?? 80)
+        let barsDuration = Double(max(bars.count, 1) * beatsPerBar) * 60.0 / max(bpm, 30)
+        return max(barsDuration, 30)
+    }
+    private var timelinePosition: Double {
+        if isCurrentSong, player.duration > 0 { return min(max(player.progress, 0), player.duration) }
+        return min(max(previewPosition, 0), timelineDuration)
+    }
+    private var timelineFraction: Double {
+        timelineDuration > 0 ? min(max(timelinePosition / timelineDuration, 0), 1) : 0
+    }
+    private var currentChordName: String? {
+        if let bar = currentBarIndex, bars.indices.contains(bar) {
+            return bars[bar].chord
+        }
+        return bars.first?.chord ?? score?.allChords.first.map { QupuTranspose.chord($0, by: transpose) }
     }
     private var sections: [(name: String, bar: Int)] {
         var result: [(String, Int)] = []
@@ -98,6 +129,15 @@ struct QupuDetailView: View {
                     header
                     infoRow
                     versionRow
+                    if kind == .chord, isFollowing, let chord = currentChordName {
+                        QupuCurrentChordDiagram(chord: chord, instrument: instrument)
+                            .animation(.easeInOut(duration: 0.25), value: chord)
+                    }
+                    if isPreviewTimeline {
+                        Text("预览时间轴（未播原曲，按拍速跟随）")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     rangeBar
                     toolChips
                     if let score {
@@ -119,13 +159,23 @@ struct QupuDetailView: View {
                         .padding(.vertical, 30)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
+                .padding(.horizontal, 18)
+                .padding(.top, 6) // 左右避让一起听边缘把手（16pt）
                 // 底部留足：迷你播放栏+底栏+本页工具条都不许盖住谱面文字。
                 .padding(.bottom, 280)
             }
-            .background(Color.black.opacity(0.92).ignoresSafeArea())
-            .environment(\.colorScheme, .dark)
+            // 157 颜色统一：不自带死黑底，透出主窗口的页面底/全局自定义背景，
+            // 与音乐库/设置/播放页一致；谱面卡片走半透明毛玻璃衬底。
+            .background(Color.clear)
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in
+                if isFollowing { userScrolledAway = true }
+            })
+            .overlay(alignment: .bottom) {
+                if isFollowing, userScrolledAway {
+                    returnCapsule(proxy)
+                        .padding(.bottom, 196)
+                }
+            }
             .safeAreaInset(edge: .bottom) { bottomBar(proxy) }
             .onChange(of: scrollBar) { bar in
                 withAnimation(.linear(duration: 0.9)) {
@@ -133,9 +183,14 @@ struct QupuDetailView: View {
                 }
             }
             .onChange(of: currentBarIndex) { bar in
-                guard autoScroll, let bar else { return }
+                guard let bar, !userScrolledAway else { return }
+                guard autoScroll || isFollowing else { return }
                 withAnimation(.linear(duration: 0.9)) {
-                    proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+                    if isFollowing || kind == .tab {
+                        proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+                    } else if let score, let line = highlightedLineIndex(score) {
+                        proxy.scrollTo("qupu-line-\(line)", anchor: .center)
+                    }
                 }
             }
         }
@@ -166,9 +221,22 @@ struct QupuDetailView: View {
                 }
             }
         }
+        .task(id: previewPlaying) {
+            guard previewPlaying else { return }
+            while !Task.isCancelled && previewPlaying {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if Task.isCancelled || !previewPlaying { break }
+                previewPosition += 0.25 * scrollSpeed
+                if previewPosition >= timelineDuration {
+                    if loopSection { previewPosition = 0 }
+                    else { previewPlaying = false; previewPosition = 0 }
+                }
+            }
+        }
         .onDisappear {
             metronome.stop()
             autoScroll = false
+            previewPlaying = false
         }
         .sheet(isPresented: $showEditor) {
             if let version = selectedVersion {
@@ -209,7 +277,7 @@ struct QupuDetailView: View {
 
     private var infoRow: some View {
         HStack(alignment: .top, spacing: 18) {
-            infoCell(value: "\(displayKey ?? "-")调", label: capoHint > 0 ? "夹\(capoHint)品" : "不夹品")
+            infoCell(value: "\(displayKey ?? "-")调", label: capoHint > 0 ? "夹\(capoHint)品" : "不夹")
             infoCell(value: tempo.map(String.init) ?? "-", label: "拍速")
             infoCell(value: "\(difficulty.playablePercent)%", label: "可弹")
             Spacer(minLength: 0)
@@ -239,7 +307,9 @@ struct QupuDetailView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: kind.icon)
+                Text(currentChordName ?? "Am").font(.caption.weight(.bold).monospaced())
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.primary.opacity(0.5)))
                 Text(kind.title).font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
@@ -253,61 +323,133 @@ struct QupuDetailView: View {
         .accessibilityLabel("谱种切换")
     }
 
-    /// 谱版本选择（多版本才显示）：真扒/网上整理/生成可弹/我的修改，
-    /// 标注来源性质，记住上次选择。
+    /// 谱版本选择 + 让 Uaena 扒谱入口/状态（157 轻量预留）：
+    /// 未请求显示「让 Uaena 扒谱」，点击只记录本地求谱队列；
+    /// 已请求显示「已请求 Uaena 扒谱」；扒好缓存后版本选择器优先
+    /// 显示「Uaena 扒谱版（已缓存）」，名字可自定义/恢复默认。
+    /// 不假装已实时连通或已开始扒。
     @ViewBuilder
     private var versionRow: some View {
         let all = versions
-        if all.count > 1 {
-            HStack(spacing: 8) {
-                Text("谱版本").font(.caption).foregroundStyle(.secondary)
-                Menu {
-                    ForEach(all) { version in
-                        Button {
-                            selectedVersionID = version.id
-                            store.chooseVersion(songID: entry.id, versionID: version.id)
-                        } label: {
-                            Label(version.title,
-                                  systemImage: selectedVersion?.id == version.id
-                                      ? "checkmark" : "music.note.list")
+        let transcribed = all.first(where: { $0.kind == .transcribed })
+        VStack(alignment: .leading, spacing: 6) {
+            if all.count > 1 {
+                HStack(spacing: 8) {
+                    Text("谱版本").font(.caption).foregroundStyle(.secondary)
+                    Menu {
+                        ForEach(all) { version in
+                            Button {
+                                selectedVersionID = version.id
+                                store.chooseVersion(songID: entry.id, versionID: version.id)
+                            } label: {
+                                Label(version.title,
+                                      systemImage: selectedVersion?.id == version.id
+                                          ? "checkmark" : "music.note.list")
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(selectedVersion?.title ?? "选择版本")
+                                .font(.caption.weight(.semibold))
+                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .compatGlass(interactive: true, in: Capsule(),
+                                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                        .contentShape(Capsule())
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(selectedVersion?.title ?? "选择版本")
-                            .font(.caption.weight(.semibold))
-                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    .buttonStyle(.plain)
+                    if let version = selectedVersion {
+                        Text(version.note).font(.caption2).foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .compatGlass(interactive: true, in: Capsule(),
-                                 extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
-                    .contentShape(Capsule())
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                if let version = selectedVersion {
-                    Text(version.note).font(.caption2).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                if let transcribed {
+                    Label("\(transcribed.title) · 已扒好，离线可看",
+                          systemImage: "checkmark.seal")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    Button {
+                        transcribeRenameText = store.transcribedCustomNames[entry.id] ?? ""
+                        showTranscribeRename = true
+                    } label: {
+                        Label("改名", systemImage: "pencil")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .compatGlass(interactive: true, in: Capsule(),
+                                         extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else if store.hasRequestedTranscribe(songID: entry.id) {
+                    Label("已请求 Uaena 扒谱，扒好会缓存到这首歌里",
+                          systemImage: "clock")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Button {
+                        store.requestTranscribe(entry)
+                        ToastCenter.shared.show("已记下，扒好会缓存到这首歌里")
+                    } label: {
+                        Label("让 Uaena 扒谱", systemImage: "hand.raised")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .compatGlass(interactive: true, in: Capsule(),
+                                         extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Text("扒好后缓存到这首歌里，下次直接看")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .aboveHorizontalScroller()
         }
+        .aboveHorizontalScroller()
+        .alert("Uaena 扒谱版改名", isPresented: $showTranscribeRename) {
+            TextField("Uaena 扒谱版", text: $transcribeRenameText)
+            Button("保存") {
+                store.setTranscribedCustomName(songID: entry.id,
+                                               name: transcribeRenameText)
+            }
+            Button("恢复默认") {
+                store.setTranscribedCustomName(songID: entry.id, name: nil)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("改名只改显示的名字，本地保存，不影响谱数据与缓存；远程更新不会冲掉自定义名。")
+        }
+    }
+
+    private var rangeText: Text {
+        let parts = vocalRange.components(separatedBy: "–").map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2 {
+            return Text("\(displayKey ?? "-")调演唱推荐音域 ")
+                + Text(parts[0])
+                + Text(" – ")
+                + Text(parts[1]).foregroundColor(Theme.accent)
+        }
+        return Text("\(displayKey ?? "-")调演唱推荐音域 \(vocalRange)")
     }
 
     private var rangeBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Image(systemName: "mic").font(.caption)
-                Text("\(displayKey ?? "-")调演唱推荐音域 \(vocalRange)")
-                    .font(.caption)
+                rangeText.font(.caption)
                 Spacer(minLength: 0)
                 Text("我的音域").font(.caption).underline()
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            .padding(.vertical, 2)
             HStack(spacing: 14) {
                 Text("拍号 \(score?.timeSignature ?? entry.timeSignature ?? "4/4")")
                 Text("原唱调 \(originalKey ?? "-")")
@@ -387,8 +529,7 @@ struct QupuDetailView: View {
             chordStrip(score)
         case .chord:
             if instrument == .sing { jianpuBlock(score) }
-            chordStrip(score)
-            scoreLines(score, showChords: true)
+            chordScoreView(score)
         case .lyrics:
             scoreLines(score, showChords: false)
         }
@@ -398,10 +539,96 @@ struct QupuDetailView: View {
     }
 
     private var cursorFraction: Double {
-        guard isCurrentSong, player.duration > 0, !bars.isEmpty else { return 0 }
-        let total = Double(bars.count)
-        let position = min(max(player.progress / player.duration, 0), 1) * total
+        guard isFollowing, !bars.isEmpty else { return 0 }
+        let position = timelineFraction * Double(bars.count)
         return position - floor(position)
+    }
+
+    // MARK: - 和弦谱（157 录屏形态）
+
+    @ViewBuilder
+    private func chordScoreView(_ score: QupuScore) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionStrip("前奏")
+            QupuIntroStaffView(beatsPerBar: beatsPerBar)
+                .padding(.horizontal, 6)
+            scoreLines(score, showChords: true, chordMode: true)
+        }
+        .qupuScoreSurface()
+        .overlay(alignment: .bottomTrailing) {
+            if isFollowing {
+                Text("\(fmtTime(timelinePosition)) / \(fmtTime(timelineDuration))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            }
+        }
+    }
+
+    private func sectionStrip(_ name: String) -> some View {
+        Text(name)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.14))
+    }
+
+    private func fmtTime(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    /// 滑离光标后的胶囊：回到光标 / 从这里播（录屏形态）。
+    private func returnCapsule(_ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                userScrolledAway = false
+                withAnimation {
+                    if kind == .tab, let bar = currentBarIndex {
+                        proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+                    } else if let score, let line = highlightedLineIndex(score) {
+                        proxy.scrollTo("qupu-line-\(line)", anchor: .center)
+                    }
+                }
+            } label: {
+                Label("回到光标", systemImage: "arrow.down")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            Button {
+                playFromVisibleLine()
+            } label: {
+                Label("从这里播", systemImage: "play.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .background(Theme.accent, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .compatGlass(interactive: true, in: Capsule(),
+                     extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
+        .contentShape(Capsule())
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+    }
+
+    private func playFromVisibleLine() {
+        guard let score, !score.lines.isEmpty else { return }
+        let fraction = Double(min(max(lastVisibleLine, 0), score.lines.count - 1))
+            / Double(score.lines.count)
+        userScrolledAway = false
+        if isCurrentSong, player.duration > 0 {
+            player.seek(to: fraction * player.duration)
+            if !player.isPlaying { player.togglePlayPause() }
+        } else {
+            previewPosition = fraction * timelineDuration
+            previewPlaying = true
+        }
     }
 
     /// 功能谱：级数进行 + 每和弦构成音/指法小图，真实可用非占位。
@@ -427,9 +654,7 @@ struct QupuDetailView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Color.white.opacity(currentBarIndex == index ? 0.16 : 0.07),
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -450,8 +675,7 @@ struct QupuDetailView: View {
             }
         }
         .padding(12)
-        .background(Color.black.opacity(GlassSurfaceStyle.scoreSurfaceOpacity),
-                    in: RoundedRectangle(cornerRadius: 10))
+        .qupuScoreSurface()
     }
 
     /// 本曲和弦指法小图横滑（参考图小尺寸，不占屏）。
@@ -506,77 +730,111 @@ struct QupuDetailView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(GlassSurfaceStyle.scoreSurfaceOpacity),
-                    in: RoundedRectangle(cornerRadius: 10))
+        .qupuScoreSurface()
     }
 
     @ViewBuilder
-    private func scoreLines(_ score: QupuScore, showChords: Bool) -> some View {
+    private func scoreLines(_ score: QupuScore, showChords: Bool, chordMode: Bool = false) -> some View {
         let highlight = highlightedLineIndex(score)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: chordMode ? 2 : 12) {
             ForEach(Array(score.lines.enumerated()), id: \.element.id) { index, line in
                 VStack(alignment: .leading, spacing: 3) {
                     if let section = line.section,
-                       index == 0 || score.lines[index - 1].section != section {
-                        Text(section)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white.opacity(0.10))
+                       index == 0 || score.lines[index - 1].section != section,
+                       !(chordMode && section == "前奏") {
+                        if chordMode {
+                            sectionStrip(section)
+                        } else {
+                            Text(section)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.primary.opacity(0.10))
+                        }
                     }
-                    lineView(line, highlighted: highlight == index, showChords: showChords)
+                    // 前奏行已由节奏斜线谱呈现，和弦谱正文从主歌起。
+                    if !(chordMode && line.section == "前奏") {
+                        lineView(line, lineIndex: index, lineCount: score.lines.count,
+                                 highlighted: highlight == index, showChords: showChords,
+                                 chordMode: chordMode)
+                    }
                 }
-                .id(index + 1)
+                .id("qupu-line-\(index)")
+                .onAppear { if userScrolledAway { lastVisibleLine = index } }
             }
         }
         .padding(.vertical, 6)
-        .background(Color.black.opacity(GlassSurfaceStyle.scoreSurfaceOpacity),
-                    in: RoundedRectangle(cornerRadius: 10))
+        .modifier(QupuOptionalScoreSurface(enabled: !chordMode))
     }
 
     private func highlightedLineIndex(_ score: QupuScore) -> Int? {
         _ = lyricsCursor.activeIndex
-        guard isCurrentSong, player.duration > 0, !score.lines.isEmpty else { return nil }
-        let fraction = min(max(player.progress / player.duration, 0), 1)
-        return min(Int(fraction * Double(score.lines.count)), score.lines.count - 1)
+        guard isFollowing, !score.lines.isEmpty else { return nil }
+        return min(Int(timelineFraction * Double(score.lines.count)), score.lines.count - 1)
+    }
+
+    /// 当前行内已唱比例 0...1（逐词卡拉 OK 高亮用）。
+    private func lineProgress(lineIndex: Int, lineCount: Int) -> Double {
+        guard isFollowing, lineCount > 0 else { return 0 }
+        let position = timelineFraction * Double(lineCount)
+        return min(max(position - Double(lineIndex), 0), 1)
     }
 
     @ViewBuilder
-    private func lineView(_ line: QupuScoreLine, highlighted: Bool, showChords: Bool) -> some View {
-        QupuFlowLayout(spacing: 2, lineSpacing: 8) {
-            ForEach(line.segments) { segment in
-                VStack(alignment: .leading, spacing: 1) {
-                    if showChords {
+    private func lineView(_ line: QupuScoreLine, lineIndex: Int, lineCount: Int,
+                          highlighted: Bool, showChords: Bool, chordMode: Bool = false) -> some View {
+        let pink = Theme.accent
+        let progress = highlighted ? lineProgress(lineIndex: lineIndex, lineCount: lineCount) : 0
+        let tokens = line.segments.flatMap { segment in
+            segment.lyric.split(separator: " ").map(String.init)
+        }
+        let sungCount = Int((progress * Double(max(tokens.count, 1))).rounded(.down))
+        VStack(alignment: .leading, spacing: 1) {
+            if showChords {
+                // 和弦名用现有主题强调色在歌词上方左对齐（多和弦行按段排布）。
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    ForEach(line.segments) { segment in
                         if let chord = segment.chord {
-                            Button {
-                                selectedChord = QupuTranspose.chord(chord, by: transpose)
-                            } label: {
+                            Button { selectedChord = QupuTranspose.chord(chord, by: transpose) } label: {
                                 Text(QupuTranspose.chord(chord, by: transpose))
-                                    .font(.system(size: max(fontSize - 3, 11), weight: .bold, design: .monospaced))
-                                    .foregroundStyle(Color(red: 0.92, green: 0.42, blue: 0.42))
+                                    .font(.system(size: max(fontSize - 2, 12), weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(pink)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                        } else {
-                            Text(" ").font(.system(size: max(fontSize - 3, 11), design: .monospaced))
                         }
                     }
-                    Text(segment.lyric.isEmpty ? "—" : segment.lyric)
-                        .font(.system(size: fontSize))
-                        .foregroundStyle(highlighted ? Theme.accent : .primary)
-                        .fontWeight(highlighted ? .bold : .regular)
+                    Spacer(minLength: 0)
                 }
             }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background {
-            if highlighted {
-                RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.14))
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if chordMode {
+                    Text("__").font(.system(size: fontSize)).foregroundStyle(.secondary)
+                }
+                if tokens.isEmpty {
+                    Text(line.plainText.isEmpty ? "—" : line.plainText)
+                        .font(.system(size: fontSize))
+                        .foregroundStyle(highlighted ? pink : .primary)
+                } else {
+                    // 逐词高亮：唱到的词变粉红；换和弦处的词加下划线。
+                    FlowTokens(tokens: tokens, sungCount: highlighted ? sungCount : 0,
+                               fontSize: fontSize, pink: pink)
+                }
+                Spacer(minLength: 0)
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, chordMode ? 5 : 3)
+        .background {
+            if highlighted {
+                // 当前行淡强调色底（沿用 156 高亮口径），半透明透背景。
+                Rectangle().fill(Theme.accent.opacity(0.14))
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { lastVisibleLine = lineIndex }
     }
 
     // MARK: - 底部（段落导航+星级 / 工具行 / 大播放键）
@@ -589,19 +847,26 @@ struct QupuDetailView: View {
                     HStack(spacing: 0) {
                         ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                             Button {
+                                userScrolledAway = false
                                 scrollBar = section.bar
                                 withAnimation {
                                     proxy.scrollTo("qupu-row-\(section.bar - section.bar % 2)",
                                                    anchor: .top)
                                 }
                             } label: {
-                                Text(section.name)
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .background(currentSectionName == section.name
-                                                ? Color.white.opacity(0.14) : Color.clear)
-                                    .contentShape(Rectangle())
+                                HStack(alignment: .top, spacing: 1) {
+                                    Text(section.name).font(.caption.weight(.semibold))
+                                    let occurrence = sections.prefix(while: { $0.bar <= section.bar })
+                                        .filter { $0.name == section.name }.count
+                                    if occurrence > 1 {
+                                        Text("\(occurrence)").font(.system(size: 8, weight: .bold))
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(currentSectionName == section.name
+                                            ? Color.primary.opacity(0.14) : Color.clear)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
@@ -613,7 +878,7 @@ struct QupuDetailView: View {
                     Text(String(format: "%.1f", difficulty.stars))
                         .font(.caption.monospacedDigit())
                 }
-                .foregroundStyle(Color(red: 0.92, green: 0.42, blue: 0.42))
+                .foregroundStyle(Theme.accent)
                 .padding(.trailing, 12)
             }
             Divider().opacity(0.4)
@@ -646,17 +911,22 @@ struct QupuDetailView: View {
                 Spacer(minLength: 0)
                 if isSearchingTrack { ProgressView() }
                 Button {
-                    Task { await playWithCountIn() }
+                    if previewPlaying {
+                        previewPlaying = false
+                    } else {
+                        Task { await playWithCountIn() }
+                    }
                 } label: {
                     ZStack {
-                        Circle().fill(Color(red: 0.85, green: 0.38, blue: 0.38))
+                        Circle().fill(Theme.accent)
                             .frame(width: 62, height: 62)
-                        if isCurrentSong && player.duration > 0 {
-                            Text(progressText)
-                                .font(.caption.weight(.bold).monospacedDigit())
+                        if isFollowing {
+                            // 录屏形态：主题强调色圆键显示剩余时间倒数。
+                            Text(fmtTime(max(timelineDuration - timelinePosition, 0)))
+                                .font(.subheadline.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.white)
                         } else {
-                            Image(systemName: isCurrentSong && player.isPlaying ? "pause.fill" : "play.fill")
+                            Image(systemName: "play.fill")
                                 .font(.system(size: 24, weight: .bold))
                                 .foregroundStyle(.white)
                         }
@@ -672,8 +942,8 @@ struct QupuDetailView: View {
             // 给悬浮迷你栏/底栏留位，工具条不与之重叠盖字。
             .padding(.bottom, 86)
         }
-        .background(.ultraThinMaterial)
-        .environment(\.colorScheme, .dark)
+        .compatGlass(in: Rectangle(),
+                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
     }
 
     private var currentSectionName: String? {
@@ -721,6 +991,10 @@ struct QupuDetailView: View {
     // MARK: - 播放原曲（预备拍：先四拍 click 再进歌）
 
     @MainActor private func playWithCountIn() async {
+        if !isCurrentSong, previewPosition > 0 {
+            previewPlaying = true
+            return
+        }
         if countIn && !isCurrentSong {
             metronome.start(beatsPerBar: beatsPerBar)
             let beat = 60.0 / max(metronome.bpm, 30)
@@ -746,13 +1020,20 @@ struct QupuDetailView: View {
                 entry.matches(trackName: $0.name, artistNames: $0.artistNames)
             } ?? tracks.first
             guard let best else {
-                ToastCenter.shared.show("没找到原曲，换个歌名试试")
+                // 没找到原曲：走预览时间轴并标注，不假装播原曲。
+                previewPosition = 0
+                previewPlaying = true
+                ToastCenter.shared.show("没找到原曲，先按预览时间轴跟随")
                 return
             }
+            previewPlaying = false
+            previewPosition = 0
             player.play(tracks: [best], source: .none)
             RunLog.info(.playback, "曲谱点播原曲：\(entry.title)")
         } catch {
-            ToastCenter.shared.show("原曲搜索失败：\(error.localizedDescription)")
+            previewPosition = 0
+            previewPlaying = true
+            ToastCenter.shared.show("原曲搜索失败，先按预览时间轴跟随")
         }
     }
 }
@@ -822,15 +1103,15 @@ struct QupuNowPlayingSheet: View {
                             .foregroundStyle(.tertiary)
                         Text("曲库里还没有《\(track.name)》的谱")
                             .font(.headline)
-                        Text("可以先浏览曲库，或提交求谱，我们整理后加进曲库。")
+                        Text("可以先浏览曲库，或让 Uaena 扒谱，扒好会缓存到这首歌里。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         Button {
                             store.submitRequest(title: track.name, artist: track.artistNames)
-                            ToastCenter.shared.show("求谱已提交")
+                            ToastCenter.shared.show("已记下，扒好会缓存到这首歌里")
                         } label: {
-                            Label("求这首的谱", systemImage: "hand.raised")
+                            Label("让 Uaena 扒谱", systemImage: "hand.raised")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 11)
@@ -861,4 +1142,30 @@ struct QupuNowPlayingSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     private func dismissSheet() { dismiss() }
+}
+
+/// 逐词歌词流：唱到的词粉红，未唱 primary。
+private struct FlowTokens: View {
+    let tokens: [String]
+    let sungCount: Int
+    let fontSize: Double
+    let pink: Color
+    var body: some View {
+        QupuFlowLayout(spacing: 5, lineSpacing: 4) {
+            ForEach(Array(tokens.enumerated()), id: \.offset) { index, token in
+                Text(token)
+                    .font(.system(size: fontSize))
+                    .foregroundStyle(index < sungCount ? pink : Color.primary)
+                    .fontWeight(index == sungCount - 1 ? .bold : .regular)
+            }
+        }
+    }
+}
+
+/// 和弦谱外层已统一谱面底时，内层不再叠一层。
+private struct QupuOptionalScoreSurface: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.qupuScoreSurface() } else { content }
+    }
 }

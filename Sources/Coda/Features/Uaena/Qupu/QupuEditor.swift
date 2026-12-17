@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Uaena 曲谱插件（156）：谱版本三路来源 + 修改曲编辑器。
-// 来源性质如实标注：真扒版（我方逐首扒，确定/推测分开写）/
+// 来源性质如实标注：Uaena 扒谱版（逐首扒，确定/推测分开写）/
 // 网上整理版（参照公开和弦进行整理，不整库爬版权站）/
 // 生成可弹版（按和弦生成兜底）/ 我的修改版（用户编辑，本地保存）。
 // 同一首歌多版本可选择切换并记住选择；编辑基于当前版本另存，
@@ -11,7 +11,7 @@ enum QupuSourceKind: String, Codable, CaseIterable {
     case transcribed, web, generated, user, imported
     var title: String {
         switch self {
-        case .transcribed: return "我方扒谱版"
+        case .transcribed: return "Uaena 扒谱版"
         case .web: return "网上整理版"
         case .generated: return "生成可弹版"
         case .user: return "我的修改版"
@@ -25,7 +25,9 @@ struct QupuScoreVersion: Identifiable, Hashable {
     var kind: QupuSourceKind
     var note: String
     var bars: [QupuTabBar]
-    var title: String { kind.title }
+    /// 用户自定义版本名（仅 Uaena 扒谱版，本地保存，远程更新不冲掉）。
+    var customTitle: String? = nil
+    var title: String { customTitle ?? kind.title }
 }
 
 /// 用户修改版持久化结构（本地保存，覆盖显示但不覆盖其他来源版本）。
@@ -44,7 +46,8 @@ enum QupuVersionBuilder {
     /// 组装一首歌的全部可用版本。seed 谱为参照公开进行整理的网上整理版；
     /// 生成可弹版为分解/扫弦生成；真扒版仅在有逐小节数据时出现。
     static func versions(entry: QupuSongEntry, score: QupuScore,
-                         transpose: Int, edited: QupuEditedScore?) -> [QupuScoreVersion] {
+                         transpose: Int, edited: QupuEditedScore?,
+                         transcribedCustomName: String? = nil) -> [QupuScoreVersion] {
         var result: [QupuScoreVersion] = []
         if let edited {
             result.append(QupuScoreVersion(
@@ -55,7 +58,7 @@ enum QupuVersionBuilder {
         if let remote = entry.tab, !remote.isEmpty {
             result.append(QupuScoreVersion(
                 id: "transcribed", kind: .transcribed,
-                note: "曲库逐小节数据（确定部分与推测部分见谱面标注）",
+                note: "Uaena 扒谱版（已缓存）：曲库逐小节数据，确定部分与推测部分见谱面标注，离线可看",
                 bars: remote.map { bar in
                     var copy = bar
                     copy.chord = QupuTranspose.chord(bar.chord, by: transpose)
@@ -64,6 +67,11 @@ enum QupuVersionBuilder {
         }
         if let hand = handTranscribed(entry: entry, score: score, transpose: transpose) {
             result.append(hand)
+        }
+        // 扒谱版自定义名只改显示名，不动谱数据与缓存；无自定义名时
+        // 版本选择器显示「Uaena 扒谱版（已缓存）」。
+        for index in result.indices where result[index].kind == .transcribed {
+            result[index].customTitle = transcribedCustomName ?? "Uaena 扒谱版（已缓存）"
         }
         result.append(QupuScoreVersion(
             id: "web", kind: .web,
@@ -76,7 +84,7 @@ enum QupuVersionBuilder {
         return result
     }
 
-    /// 我方扒谱版：仅给已逐首核对编配型的歌，确定/推测分开标注。
+    /// Uaena 扒谱版：仅给已逐首核对编配型的歌，确定/推测分开标注。
     /// 前奏分解型为确定部分，主歌/副歌为按进行推测的弹法。
     private static func handTranscribed(entry: QupuSongEntry, score: QupuScore,
                                         transpose: Int) -> QupuScoreVersion? {
@@ -85,7 +93,7 @@ enum QupuVersionBuilder {
         guard known.contains(entry.id) else { return nil }
         return QupuScoreVersion(
             id: "transcribed", kind: .transcribed,
-            note: "我方扒谱：前奏分解型为确定部分，主歌/副歌弹法为推测，已分开标注",
+            note: "Uaena 扒谱版（已缓存）：前奏分解型为确定部分，主歌/副歌弹法为推测，已分开标注，离线可看",
             bars: QupuTabGenerator.bars(score: score, transpose: transpose))
     }
 }
@@ -93,6 +101,7 @@ enum QupuVersionBuilder {
 // MARK: - 修改曲编辑器（深色谱面，点小节弹出编辑面板）
 
 struct QupuEditorView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let entry: QupuSongEntry
     let baseVersion: QupuScoreVersion
     var onSave: (QupuEditedScore) -> Void
@@ -158,8 +167,8 @@ struct QupuEditorView: View {
                 .padding(14)
                 .padding(.bottom, 60)
             }
-            .background(Color.black.opacity(0.92).ignoresSafeArea())
-            .environment(\.colorScheme, .dark)
+            .background { UaenaAwarePageBackground(fallback: Theme.LikedMusic.background(colorScheme)) }
+
             .navigationTitle("修改曲")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -205,9 +214,7 @@ struct QupuEditorView: View {
                 field("拍号", text: $timeSignature)
             }
         }
-        .padding(12)
-        .compatGlass(in: RoundedRectangle(cornerRadius: 14),
-                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+        .padding(.vertical, 4)
     }
 
     private func field(_ label: String, text: Binding<String>) -> some View {
@@ -231,7 +238,7 @@ struct QupuEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(bar.chord).font(.subheadline.weight(.bold).monospaced())
-                        .foregroundStyle(Color(red: 0.92, green: 0.42, blue: 0.42))
+                        .foregroundStyle(Theme.accent)
                     Text("\(bar.beats)/4").font(.caption2).foregroundStyle(.secondary)
                     Text("\(bar.notes.count) 音").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -241,11 +248,9 @@ struct QupuEditorView: View {
             Spacer()
             Image(systemName: "pencil").font(.caption).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Color.black.opacity(GlassSurfaceStyle.scoreSurfaceOpacity),
-                    in: RoundedRectangle(cornerRadius: 10))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(alignment: .bottom) { Divider() }
+        .contentShape(Rectangle())
     }
 
     private var exportImport: some View {

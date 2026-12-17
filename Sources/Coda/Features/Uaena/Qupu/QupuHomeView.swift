@@ -115,9 +115,10 @@ struct UaenaQupuView: View {
     @ViewBuilder
     private func songSection(title: String, songs: [QupuSongEntry]) -> some View {
         if !songs.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.title3.weight(.bold))
+                    .padding(.bottom, 6)
                     .aboveHorizontalScroller()
                 ForEach(songs) { song in
                     NavigationLink {
@@ -131,42 +132,70 @@ struct UaenaQupuView: View {
         }
     }
 
+    /// 157 搜索结果行（录屏信息，外面同款列表行+分隔线，不做大块
+    /// 圆角卡）：歌名+歌手、弹唱谱·调、指法小图预览压歌词上方、
+    /// 作者、右下难度标记。整页连续排版，同一背景铺满。
     private func songRow(_ song: QupuSongEntry) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: instrument.icon)
-                .font(.system(size: 18, weight: .semibold))
+        let chords = previewChords(song)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if store.favorites.contains(song.id) {
+                    Image(systemName: "heart.fill").foregroundStyle(Theme.accent)
+                }
+                Text("弹唱谱\(song.key.map { " · \($0)调" } ?? "")")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if !chords.isEmpty {
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(chords, id: \.self) { chord in
+                        QupuFingeringDiagram(chord: chord,
+                                             instrument: instrument == .piano ? .piano : (instrument == .sing ? .guitar : instrument),
+                                             compact: true)
+                            .scaleEffect(0.78)
+                            .frame(width: 46, height: 58)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(previewLyric(song))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            HStack(spacing: 6) {
+                Text("Uaena 曲库整理").font(.caption2).foregroundStyle(.secondary)
+                if let tempo = song.tempo {
+                    Text("\(tempo) 拍速").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 2) {
+                    Image(systemName: "star.fill").font(.caption2)
+                    Text(String(format: "%.1f", song.difficulty ?? 2.0))
+                        .font(.caption2.monospacedDigit())
+                }
                 .foregroundStyle(Theme.accent)
-                .frame(width: 42, height: 42)
-                .compatGlass(in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(song.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(songSubtitle(song))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
-            if store.favorites.contains(song.id) {
-                Image(systemName: "heart.fill")
-                    .foregroundStyle(Theme.accent)
-            }
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+            Divider().padding(.top, 4)
         }
-        .padding(12)
-        .compatGlass(interactive: true, in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
-    private func songSubtitle(_ song: QupuSongEntry) -> String {
-        var parts = [song.artist]
-        if let key = song.key, !key.isEmpty { parts.append("\(key) 调") }
-        if let tempo = song.tempo { parts.append("\(tempo) BPM") }
-        return parts.joined(separator: " · ")
+    private func previewScore(_ song: QupuSongEntry) -> QupuScore? {
+        guard let text = QupuSeedData.scoreText(file: song.file) else { return nil }
+        return QupuChordPro.parse(text)
+    }
+    private func previewChords(_ song: QupuSongEntry) -> [String] {
+        if let score = previewScore(song), !score.allChords.isEmpty {
+            return Array(score.allChords.prefix(4))
+        }
+        return [song.key ?? "C"]
+    }
+    private func previewLyric(_ song: QupuSongEntry) -> String {
+        previewScore(song)?.lines.first(where: { !$0.plainText.trimmingCharacters(in: .whitespaces).isEmpty })?
+            .plainText.trimmingCharacters(in: .whitespaces) ?? "点开看谱 · 歌词片段请支持正版"
     }
 
     private var emptyState: some View {
@@ -196,7 +225,7 @@ struct UaenaQupuView: View {
             }
             .buttonStyle(.plain)
             Button { showRequest = true } label: {
-                Label("求谱", systemImage: "hand.raised")
+                Label("让 Uaena 扒谱", systemImage: "hand.raised")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -260,11 +289,11 @@ private struct QupuRequestSheet: View {
             Form {
                 TextField("歌名", text: $title)
                 TextField("歌手", text: $artist)
-                Text("提交后我们人工整理进曲库，加歌不用更新软件。")
+                Text("提交到求谱队列，Uaena 扒好后会缓存到这首歌里（远程曲库更新，加歌不用更新软件）。当前为队列提交，不是实时连接。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .navigationTitle("求谱")
+            .navigationTitle("让 Uaena 扒谱")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
@@ -274,7 +303,7 @@ private struct QupuRequestSheet: View {
                         QupuStore.shared.submitRequest(
                             title: title.trimmingCharacters(in: .whitespaces),
                             artist: artist.trimmingCharacters(in: .whitespaces))
-                        ToastCenter.shared.show("求谱已提交")
+                        ToastCenter.shared.show("已记下，扒好会缓存到这首歌里")
                         dismiss()
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
