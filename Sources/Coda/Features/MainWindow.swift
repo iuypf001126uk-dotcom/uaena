@@ -1228,14 +1228,22 @@ struct ToastView: View {
     let toast: Toast
 
     var body: some View {
+        // 154：通知栏按参考图——深灰近黑半透明圆角卡（圆角 20、黑 0.72），
+        // 背景微微透出、白字清晰；显式底色不新增模糊采样通道。
         Text(toast.message)
             .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(.white)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .compatGlass(in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+            .background(Color.black.opacity(0.72),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
     }
 }
 
