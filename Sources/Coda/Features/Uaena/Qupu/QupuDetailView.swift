@@ -127,6 +127,11 @@ struct QupuDetailView: View {
     }
     private var anchorModeLabel: String? {
         guard isFollowing, let barAnchor else { return nil }
+        // 161 标签带当前段等效速度，真机一眼能定位哪段过慢。
+        if let pace = barAnchor.pace(at: calibratedTime) {
+            return barAnchor.mode.label
+                + String(format: " · %.1f秒/小节", pace)
+        }
         return barAnchor.mode.label
     }
     private var currentBarIndex: Int? {
@@ -745,6 +750,17 @@ struct QupuDetailView: View {
         let synced: [(time: Double, text: String)] = isCurrentSong
             ? (player.lyrics?.synchronizedLines ?? []).map { ($0.time, $0.text) }
             : []
+        // 161 名义小节时长：有拍速按拍速；无拍速按整首时长估
+        // 全曲小节数（简化谱约 49 小节、全曲通常 65–80 小节），
+        // 钳制在常见慢歌区间，避免尾段被全曲时长拉慢。
+        let nominalBar: Double
+        if let tempo {
+            nominalBar = Double(beatsPerBar) * 60.0 / Double(max(tempo, 30))
+        } else if isCurrentSong, timelineDuration > 60 {
+            nominalBar = min(max(timelineDuration / 72, 2.8), 4.2)
+        } else {
+            nominalBar = Double(beatsPerBar) * 60.0 / 72.0
+        }
         if !bars.isEmpty {
             barAnchor = QupuAnchorEngine.build(
                 units: bars.map {
@@ -752,14 +768,18 @@ struct QupuDetailView: View {
                                           beats: $0.beats)
                 },
                 syncedLines: synced, duration: timelineDuration,
-                manualAnchors: store.manualAnchors[entry.id] ?? [])
+                manualAnchors: store.manualAnchors[entry.id] ?? [],
+                nominalUnitSeconds: nominalBar)
         }
         if let score, !score.lines.isEmpty {
+            let nominalLine = nominalBar
+                * Double(max(bars.count, 1)) / Double(max(score.lines.count, 1))
             lineAnchor = QupuAnchorEngine.build(
                 units: score.lines.map {
                     QupuAnchorEngine.Unit(lyric: $0.plainText, section: $0.section)
                 },
-                syncedLines: synced, duration: timelineDuration)
+                syncedLines: synced, duration: timelineDuration,
+                nominalUnitSeconds: nominalLine)
         }
     }
 

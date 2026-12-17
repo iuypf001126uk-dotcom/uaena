@@ -20,6 +20,15 @@ import Foundation
 //    时长；预览时长按拍速算小节时长（无拍速按 72，不再默认 80 抢拍）。
 // 另加每首偏移/速度微调（用户真机自校准，本地记住）：谱快了就延后、
 // 谱慢了就提前，速度倍率整体放慢/加快。
+//
+// 161 修谱慢（用户真机反馈 160「谱变慢了」）：离线复算《Love wins
+// all》坐实两处缺陷——种子副歌片段在第 16 小节（谱面 33%），但同步
+// 歌词里原句只在 238.9 秒（全曲 88%）出现，160 无条件锚到那里，
+// 中段等效 17.9 秒/小节；且尾段把剩余小节摊满到整首结尾，简化谱
+// （约 49 小节）必然被全曲时长拉慢。161 匹配加位置先验与相似度
+// （优先锚到位置比例相近的近似行，如 101.6 秒的 Love is all），
+// 段速度钳制在拍速 0.82–1.18 倍（软锚点），演唱段按接近拍速推进，
+// 尾段按拍速走完不再摊满全曲。
 
 /// 每首歌的对齐校准（本地保存）。
 struct QupuCalibration: Codable, Hashable {
@@ -76,6 +85,22 @@ struct QupuAnchorMap {
         return last.position
     }
 
+    /// 当前段等效速度（秒/单元），工具区标签与日志定位用。
+    func pace(at time: Double) -> Double? {
+        guard points.count > 1 else { return nil }
+        for index in 1..<points.count where time <= points[index].time {
+            let a = points[index - 1]
+            let b = points[index]
+            let span = b.position - a.position
+            guard span > 0 else { return nil }
+            return (b.time - a.time) / span
+        }
+        let a = points[points.count - 2]
+        let b = points[points.count - 1]
+        let span = b.position - a.position
+        return span > 0 ? (b.time - a.time) / span : nil
+    }
+
     /// 反查：谱面位置 → 时间（段落跳转/从这里播用）。
     func time(atPosition position: Double) -> Double {
         guard let first = points.first, let last = points.last else { return 0 }
@@ -107,7 +132,9 @@ enum QupuAnchorEngine {
     static func build(units: [Unit],
                       syncedLines: [(time: Double, text: String)],
                       duration: Double,
-                      manualAnchors: [QupuAnchorPoint] = []) -> QupuAnchorMap {
+                      manualAnchors: [QupuAnchorPoint] = [],
+                      nominalUnitSeconds: Double = 3.4) -> QupuAnchorMap {
+        let nominal = min(max(nominalUnitSeconds, 1.2), 12)
         let total = Double(max(units.count, 1))
         let safeDuration = max(duration, 1)
         let fragments = lyricFragments(units: units)
@@ -123,6 +150,16 @@ enum QupuAnchorEngine {
             let scores: [[Double]] = fragments.map { fragment in
                 usableSynced.map { matchScore(fragment: fragment.text, line: $0.text) }
             }
+            // 161 位置先验：片段在谱面的比例应与歌词行在全曲的比例
+            // 相近。重复副歌/末段原句与首段近似行同分时，优先比例
+            // 相近者，避免把首段片段锚到全曲末尾把中段拉到极慢。
+            let adjusted: [[Double]] = fragments.enumerated().map { fi, fragment in
+                usableSynced.map { line in
+                    let positionFraction = Double(fragment.unit) / total
+                    let timeFraction = line.time / safeDuration
+                    return scores[fi][li] - 0.6 * abs(timeFraction - positionFraction)
+                }
+            }
             // dp[i][j] = 前 i 个片段与前 j 行同步歌词的最优总分。
             var dp = [[Double]](repeating: [Double](repeating: 0,
                                 count: usableSynced.count + 1),
@@ -131,7 +168,7 @@ enum QupuAnchorEngine {
                 for j in 1...usableSynced.count {
                     var best = max(dp[i - 1][j], dp[i][j - 1])
                     if scores[i - 1][j - 1] >= 0.5 {
-                        best = max(best, dp[i - 1][j - 1] + scores[i - 1][j - 1])
+                        best = max(best, dp[i - 1][j - 1] + adjusted[i - 1][j - 1])
                     }
                     dp[i][j] = best
                 }
@@ -141,7 +178,7 @@ enum QupuAnchorEngine {
             var matched: [(time: Double, position: Double)] = []
             while i > 0, j > 0 {
                 if scores[i - 1][j - 1] >= 0.5,
-                   abs(dp[i][j] - (dp[i - 1][j - 1] + scores[i - 1][j - 1])) < 0.0001 {
+                   abs(dp[i][j] - (dp[i - 1][j - 1] + adjusted[i - 1][j - 1])) < 0.0001 {
                     matched.append((usableSynced[j - 1].time,
                                     Double(fragments[i - 1].unit)))
                     i -= 1; j -= 1
@@ -165,12 +202,18 @@ enum QupuAnchorEngine {
                 && anchor.position > points.last!.position {
                 points.append(anchor)
             }
-            // 尾段：最后一个锚点到结尾按剩余小节插值到整首时长，
-            // 尾奏留白不让谱面提前跑完。
+            // 161 尾段按接近拍速推进，不再摊满整首时长：种子是
+            // 简化编配（约 49 小节），摊满 4 分多钟必然整体过慢。
+            // 谱面可能先于歌曲走完并停在末尾，这是简化谱的真实
+            // 边界，不用拉慢全程来掩盖。
             if points.last!.position < total {
-                points.append((safeDuration, total))
+                let last = points.last!
+                let endTime = min(safeDuration,
+                                  last.time + (total - last.position) * nominal * 1.12)
+                points.append((max(endTime, last.time + 0.1), total))
             }
-            return QupuAnchorMap(points: points,
+            return QupuAnchorMap(points: shaped(points, nominal: nominal,
+                                 hardPositions: Set(manualAnchors.map { Double($0.barIndex) })),
                                  mode: .lyricAnchored(anchors.count),
                                  unitCount: units.count)
         }
@@ -181,12 +224,17 @@ enum QupuAnchorEngine {
                !$0.lyric.trimmingCharacters(in: .whitespaces).isEmpty
            }),
            firstVocal.time > 1, firstLyricUnit > 0 {
+            let endTime = min(safeDuration,
+                              firstVocal.time
+                                + (total - Double(firstLyricUnit)) * nominal * 1.12)
             let points: [(time: Double, position: Double)] = [
                 (0, 0),
                 (firstVocal.time, Double(firstLyricUnit)),
-                (safeDuration, total),
+                (max(endTime, firstVocal.time + 0.1), total),
             ]
-            return QupuAnchorMap(points: points, mode: .vocalStart,
+            return QupuAnchorMap(points: shaped(points, nominal: nominal,
+                                 hardPositions: Set(manualAnchors.map { Double($0.barIndex) })),
+                                 mode: .vocalStart,
                                  unitCount: units.count)
         }
 
@@ -197,9 +245,9 @@ enum QupuAnchorEngine {
             let base = Double(max(unit.beats, 1)) / 4
             if section.contains("前奏") || section.contains("间奏")
                 || section.contains("尾奏") {
-                return base * 1.8
+                return base * 1.35
             }
-            return unit.lyric.isEmpty ? base * 1.25 : base
+            return unit.lyric.isEmpty ? base * 1.1 : base
         }
         let weightTotal = max(weights.reduce(0, +), 0.001)
         var accumulated = 0.0
@@ -210,6 +258,34 @@ enum QupuAnchorEngine {
         }
         return QupuAnchorMap(points: points, mode: .weighted,
                              unitCount: units.count)
+    }
+
+    /// 161 段速度整形（软锚点）：锚点段等效速度远离拍速时
+    /// （简化谱缺重复段、间奏长空白、片段遍次错配），不把等待
+    /// 均匀摊进整段、也不在锚点前停住——把段速度钳制在拍速的
+    /// 0.82–1.18 倍，锚点落点允许相应提前/延后，推进速度始终
+    /// 接近演唱拍速。手动锚点是用户亲手钉的，保持硬落点。
+    static func shaped(_ points: [(time: Double, position: Double)],
+                       nominal: Double,
+                       hardPositions: Set<Double> = [])
+        -> [(time: Double, position: Double)] {
+        guard points.count > 1 else { return points }
+        var result: [(time: Double, position: Double)] = [points[0]]
+        for index in 1..<points.count {
+            let previous = result[result.count - 1]
+            let target = points[index]
+            let spanPosition = target.position - previous.position
+            guard spanPosition > 0 else { continue }
+            if hardPositions.contains(target.position) {
+                result.append(target)
+                continue
+            }
+            let pace = (target.time - previous.time) / spanPosition
+            let clamped = min(max(pace, nominal * 0.82), nominal * 1.18)
+            result.append((previous.time + spanPosition * clamped,
+                           target.position))
+        }
+        return result
     }
 
     /// 谱面歌词片段：连续带歌词单元拼成一句（159 均分后的小节块
@@ -247,17 +323,30 @@ enum QupuAnchorEngine {
         if bString.contains(aString) || aString.contains(bString) {
             return Double(min(a.count, b.count)) / Double(max(a.count, b.count)) * 0.5 + 0.5
         }
-        // 最长公共子串（片段与行都不长，DP 可接受；构建时算一次）。
+        // 最长公共子串 + 最长公共子序列（片段与行都不长，DP 可
+        // 接受；构建时算一次）。161 加子序列：Love wins all 与
+        // 首段 Love is all 子串分低会被漏掉、只剩末段原句可锚，
+        // 子序列相似度能认出首段近似行，再由位置先验选对遍次。
         var previous = [Int](repeating: 0, count: b.count + 1)
         var longest = 0
+        var lcsPrevious = [Int](repeating: 0, count: b.count + 1)
         for i in 1...a.count {
             var current = [Int](repeating: 0, count: b.count + 1)
-            for j in 1...b.count where a[i - 1] == b[j - 1] {
-                current[j] = previous[j - 1] + 1
-                longest = max(longest, current[j])
+            var lcsCurrent = [Int](repeating: 0, count: b.count + 1)
+            for j in 1...b.count {
+                if a[i - 1] == b[j - 1] {
+                    current[j] = previous[j - 1] + 1
+                    longest = max(longest, current[j])
+                    lcsCurrent[j] = lcsPrevious[j - 1] + 1
+                } else {
+                    lcsCurrent[j] = max(lcsPrevious[j], lcsCurrent[j - 1])
+                }
             }
             previous = current
+            lcsPrevious = lcsCurrent
         }
-        return Double(longest) / Double(a.count)
+        let substringScore = Double(longest) / Double(a.count)
+        let lcsScore = Double(lcsPrevious[b.count]) / Double(a.count) * 0.9
+        return max(substringScore, lcsScore)
     }
 }
