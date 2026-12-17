@@ -237,9 +237,9 @@ private struct QualityBubbleCard: View {
         // 不再灰蒙蒙，白字在深浅背景上都可读。
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(.ultraThinMaterial).opacity(0.45)
+                .fill(.ultraThinMaterial).opacity(GlassSurfaceStyle.bubbleMaterialOpacity)
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color.black.opacity(0.16))
+                .fill(Color.black.opacity(GlassSurfaceStyle.bubbleFaceOpacity))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)

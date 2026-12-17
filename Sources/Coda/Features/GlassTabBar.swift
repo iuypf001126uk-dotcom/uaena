@@ -205,7 +205,7 @@ struct TabBarItemLabel: View {
         }
         .foregroundStyle(isSelected
                          ? AnyShapeStyle(Theme.accent)
-                         : AnyShapeStyle(Color.primary.opacity(0.92)))
+                         : AnyShapeStyle(Color.primary.opacity(GlassSurfaceStyle.unselectedTextOpacity)))
         // 154 可读性硬标准：高透玻璃上文字图标加轻阴影，花哨背景下不糊。
         .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -228,7 +228,7 @@ struct TabSelectionPill: View {
 struct LegacyTabSurface: ViewModifier {
     func body(content: Content) -> some View {
         // 154：按参考图高度透明（extraFaceOpacity 0.10→0.06，面不透明度约 0.12→0.08）：导航栏与迷你听歌栏一致，只调玻璃参数零新增采样，边缘高光保留保可读。
-        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: 0.06))
+        content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity))
     }
 }
 
@@ -269,7 +269,7 @@ struct IOSMiniPlayerBar: View {
             // own views, and the zoom then flies a bare bar on an opaque white backing.
             content
                 .blocksTouchPassThrough(in: Capsule())
-                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: 0.06))
+                .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity))
                 .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))
         } else {
             content
@@ -623,7 +623,7 @@ private struct LandscapeShortcutCapsule: View {
         .frame(width: barWidth, height: barHeight)
         // Inside the glass, so it reads the scheme the glass hands its content.
         .background { GlassSchemeReader(scheme: $glassScheme) }
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: false, extraFaceOpacity: 0.06))
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: false, extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity))
         .accessibilityRepresentation {
             HStack(spacing: 0) {
                 ForEach(items, id: \.self) { item in

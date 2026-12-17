@@ -10,13 +10,15 @@ import SwiftUI
 struct QupuFingeringDiagram: View {
     let chord: String
     let instrument: QupuInstrument
+    /// 紧凑版：谱页横滑小图（参考图尺寸），大图只在点开的弹层里。
+    var compact = false
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: compact ? 2 : 6) {
             Text(chord)
-                .font(.headline)
+                .font(compact ? .caption.weight(.bold) : .headline)
             if instrument == .piano {
-                QupuPianoDiagram(chord: chord)
+                QupuPianoDiagram(chord: chord, compact: compact)
                 Text(QupuChordLibrary.pianoNotes(chord: chord).joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -26,7 +28,7 @@ struct QupuFingeringDiagram: View {
                 Text("指法待补")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .frame(width: 96, height: 110)
+                    .frame(width: compact ? 52 : 96, height: compact ? 62 : 110)
             }
         }
     }
@@ -39,12 +41,12 @@ struct QupuFingeringDiagram: View {
         let startFret = minFret <= 1 ? 1 : minFret
         let rows = 4
         let stringCount = frets.count
-        let width: CGFloat = stringCount == 6 ? 108 : 84
-        let height: CGFloat = 118
+        let width: CGFloat = compact ? (stringCount == 6 ? 56 : 46) : (stringCount == 6 ? 108 : 84)
+        let height: CGFloat = compact ? 66 : 118
         ZStack(alignment: .topLeading) {
             Canvas { context, size in
-                let left: CGFloat = 14
-                let top: CGFloat = 18
+                let left: CGFloat = compact ? 8 : 14
+                let top: CGFloat = compact ? 12 : 18
                 let gridW = size.width - left - 6
                 let gridH = size.height - top - 6
                 let dx = gridW / CGFloat(max(stringCount - 1, 1))
@@ -105,6 +107,7 @@ struct QupuFingeringDiagram: View {
 
 struct QupuPianoDiagram: View {
     let chord: String
+    var compact = false
 
     var body: some View {
         let notes = Set(QupuChordLibrary.pianoNotes(chord: chord))
@@ -135,7 +138,7 @@ struct QupuPianoDiagram: View {
                 }
             }
         }
-        .frame(width: 168, height: 72)
+        .frame(width: compact ? 96 : 168, height: compact ? 44 : 72)
     }
 }
 

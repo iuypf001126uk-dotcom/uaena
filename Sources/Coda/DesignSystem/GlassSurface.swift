@@ -7,10 +7,30 @@ import AppKit
 /// Native Liquid Glass owns its lighting on OS 26+. Older systems use a live
 /// backdrop material with a translucent face and directional edge highlights.
 enum GlassSurfaceStyle {
+    // 全局透明单一真源（用户 2026-12-17 定规）：透明度/毛玻璃只要调整，
+    // 只改这里，底栏、迷你栏、合并态、顶栏、弹窗、悬浮胶囊/窗、一起听、
+    // 相声、曲谱、音质气泡、音源优选页全部同步，禁止各处写死数值。
+    // 各档位由 chromeExtraFaceOpacity 派生，保证同步增减、相对关系不变；
+    // 文字清晰硬标准（unselectedTextOpacity）不随透明度提高而降低。
     static let lightFaceOpacity = 0.10
     static let darkFaceOpacity = 0.14
     static let lightHighlightOpacity = 0.58
     static let darkHighlightOpacity = 0.28
+    /// 底栏/迷你栏/合并态/顶栏玻璃额外面不透明度（154 定版 0.06）。
+    static let chromeExtraFaceOpacity = 0.06
+    /// 悬浮胶囊/悬浮窗（一起听等）档位：比底栏厚一档保字清晰，同步派生。
+    static var floatingExtraFaceOpacity: Double { chromeExtraFaceOpacity + 0.19 }
+    /// 悬浮胶囊面色（一起听胶囊 thinMaterial 上的面色）。
+    static var floatingFaceOpacity: Double { chromeExtraFaceOpacity + 0.14 }
+    /// 音质气泡材质不透明度（149 定版 0.45）与深色面。
+    static let bubbleMaterialOpacity = 0.45
+    static let bubbleFaceOpacity = 0.16
+    /// 音源优选等 sheet 的 tint 面（154 定版 0.38，强模糊防透底重叠）。
+    static let sheetTintOpacity = 0.38
+    /// 谱页/深色谱面底（曲谱六线谱面，与全局玻璃同源派生）。
+    static var scoreSurfaceOpacity: Double { 0.49 + chromeExtraFaceOpacity }
+    /// 未选中图标/文字不透明度硬标准，透明度再高也不降。
+    static let unselectedTextOpacity = 0.92
 
     static func faceOpacity(dark: Bool) -> Double {
         dark ? darkFaceOpacity : lightFaceOpacity

@@ -78,7 +78,7 @@ struct UaenaTogetherView: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 56, height: 56)
-                .compatGlass(interactive: false, in: Circle(), extraFaceOpacity: 0.25)
+                .compatGlass(interactive: false, in: Circle(), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
             VStack(alignment: .leading, spacing: 4) {
                 Text("一起听")
                     .font(.system(size: 22, weight: .bold))
@@ -94,7 +94,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
     }
 
     private var joinCard: some View {
@@ -144,7 +144,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
     }
 
     private var roomCard: some View {
@@ -252,7 +252,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
     }
 
     private var nowPlayingCard: some View {
@@ -328,7 +328,7 @@ struct UaenaTogetherView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
     }
 
     private func controlButton(icon: String, size: CGFloat, action: @escaping () -> Void) -> some View {
@@ -387,7 +387,7 @@ struct UaenaTogetherView: View {
                 }
             }
             .padding(16)
-            .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+            .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
         }
     }
 
@@ -428,7 +428,7 @@ struct UaenaTogetherView: View {
             }
         }
         .padding(16)
-        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: 0.25)
+        .compatGlass(interactive: false, in: RoundedRectangle(cornerRadius: 22, style: .continuous), extraFaceOpacity: GlassSurfaceStyle.floatingExtraFaceOpacity)
     }
 
     private func refreshQRCode() {
@@ -606,7 +606,7 @@ struct UaenaTogetherFloatingHost: View {
             .background {
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.thinMaterial)
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(colorScheme == .dark ? Color.black.opacity(0.20) : Color.white.opacity(0.20))
+                    .fill(colorScheme == .dark ? Color.black.opacity(GlassSurfaceStyle.floatingFaceOpacity) : Color.white.opacity(GlassSurfaceStyle.floatingFaceOpacity))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -648,7 +648,7 @@ struct UaenaTogetherFloatingHost: View {
             // （底栏 extraFaceOpacity 0.10 再加约 10%），不再白实底，
             // 红图标与「一起听」粗体字仍清晰。
             Capsule().fill(.thinMaterial)
-            Capsule().fill(colorScheme == .dark ? Color.black.opacity(0.20) : Color.white.opacity(0.20))
+            Capsule().fill(colorScheme == .dark ? Color.black.opacity(GlassSurfaceStyle.floatingFaceOpacity) : Color.white.opacity(GlassSurfaceStyle.floatingFaceOpacity))
         }
         .overlay { Capsule().stroke(Color.primary.opacity(0.16), lineWidth: 1) }
         .contentShape(Capsule().inset(by: -14))
@@ -838,7 +838,7 @@ struct UaenaTogetherFloatingHost: View {
             // 不要太透：窗内卡片面色 0.25 叠加，字保持可读。
             RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.thinMaterial)
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.20) : Color.white.opacity(0.20))
+                .fill(colorScheme == .dark ? Color.black.opacity(GlassSurfaceStyle.floatingFaceOpacity) : Color.white.opacity(GlassSurfaceStyle.floatingFaceOpacity))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 26, style: .continuous)

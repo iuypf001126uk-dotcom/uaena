@@ -37,9 +37,13 @@ struct QupuSongEntry: Codable, Identifiable, Hashable {
     var instruments: [String] = []
     var file: String
     var source: String?
+    /// 远程曲库可下发的逐小节六线谱数据；无则按和弦生成可弹版。
+    var tab: [QupuTabBar]?
+    var difficulty: Double?
+    var vocalRange: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist, aliases, key, tempo, timeSignature, capo, instruments, file, source
+        case id, title, artist, aliases, key, tempo, timeSignature, capo, instruments, file, source, tab, difficulty, vocalRange
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +58,9 @@ struct QupuSongEntry: Codable, Identifiable, Hashable {
         instruments = try c.decodeIfPresent([String].self, forKey: .instruments) ?? []
         file = try c.decode(String.self, forKey: .file)
         source = try c.decodeIfPresent(String.self, forKey: .source)
+        tab = try c.decodeIfPresent([QupuTabBar].self, forKey: .tab)
+        difficulty = try c.decodeIfPresent(Double.self, forKey: .difficulty)
+        vocalRange = try c.decodeIfPresent(String.self, forKey: .vocalRange)
     }
     init(id: String, title: String, artist: String, aliases: [String] = [], key: String? = nil,
          tempo: Int? = nil, timeSignature: String? = nil, capo: Int? = nil,
@@ -111,6 +118,8 @@ struct QupuScore {
     var tempo: Int?
     var timeSignature: String?
     var capo: Int?
+    var difficulty: Double?
+    var vocalRange: String?
     var lines: [QupuScoreLine] = []
     /// 简谱区原文行（数字谱），无则为空；「简谱待补」原样保留展示。
     var jianpuLines: [String] = []
@@ -143,9 +152,13 @@ enum QupuChordPro {
                 case "tempo": score.tempo = Int(value)
                 case "time": score.timeSignature = value
                 case "capo": score.capo = Int(value)
+                case "difficulty": score.difficulty = Double(value)
+                case "range": score.vocalRange = value
                 case "comment", "c":
                     if value.contains("简谱") { inJianpu = true }
-                    else { section = value }
+                    else if value.contains("编配") || value.contains("歌词") {
+                        // 编配说明不是段落名，不进谱面段落标签。
+                    } else { section = value }
                 case "start_of_chorus", "soc": section = value.isEmpty ? "副歌" : value
                 case "start_of_verse", "sov": section = value.isEmpty ? "主歌" : value
                 case "start_of_bridge", "sob": section = value.isEmpty ? "桥段" : value

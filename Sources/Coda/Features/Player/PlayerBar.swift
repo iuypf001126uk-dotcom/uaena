@@ -84,7 +84,7 @@ struct AdaptiveCapsulePlayerBar: View {
         }
         .frame(height: LandscapeChromeBar.height)
         .blocksTouchPassThrough(in: Capsule())
-        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: 0.06)) // 154：宽屏迷你栏与底栏同玻璃 0.06
+        .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil, extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)) // 154：宽屏迷你栏与底栏同玻璃 0.06
         .modifier(CapsuleZoomSource(namespace: transitionNamespace))
         .simultaneousGesture(expandGesture)
         #if os(iOS)

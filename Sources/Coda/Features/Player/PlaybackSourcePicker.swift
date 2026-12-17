@@ -722,7 +722,7 @@ private struct UaenaHighTransparencySheet: ViewModifier {
     private var glassBackground: some View {
         ZStack {
             Rectangle().fill(.regularMaterial)
-            Rectangle().fill((colorScheme == .dark ? Color.black : Color.white).opacity(0.38))
+            Rectangle().fill((colorScheme == .dark ? Color.black : Color.white).opacity(GlassSurfaceStyle.sheetTintOpacity))
         }
         .ignoresSafeArea()
     }
