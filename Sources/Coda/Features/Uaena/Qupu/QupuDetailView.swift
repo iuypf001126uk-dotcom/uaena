@@ -44,6 +44,9 @@ struct QupuDetailView: View {
     @State private var tabPerRow = 2
     /// 159 自适应：可用宽高（横竖屏/分屏即时重排，不拉宽竖屏布局）。
     @State private var viewport: CGSize = .zero
+    /// 160 锚定映射缓存（小节/行各一份，输入变化时重建，不每帧算匹配）。
+    @State private var barAnchor: QupuAnchorMap?
+    @State private var lineAnchor: QupuAnchorMap?
     private var isLandscape: Bool { viewport.width > viewport.height && viewport.height > 0 }
     private var compactHeight: Bool { viewport.height > 0 && viewport.height < 520 }
     private var contentMaxWidth: CGFloat { isPad ? (isLandscape ? 1180 : 980) : .infinity }
@@ -109,11 +112,28 @@ struct QupuDetailView: View {
         if let range = score?.vocalRange ?? entry.vocalRange { return range }
         return "常用音域 A3 – E5"
     }
+    /// 160 校准后时间：偏移延后/提前 + 速度倍率（每首记住）。
+    private var calibratedTime: Double {
+        let calibration = store.calibration(songID: entry.id)
+        return max((timelinePosition - calibration.offset) * calibration.speed, 0)
+    }
+    /// 160 谱面连续小节位置：同步歌词锚定/首句锚定/加权兜底，
+    /// 不再全曲线性（159 线性使歌词片段系统性抢拍，谱比歌快）。
+    private var barPosition: Double {
+        guard !bars.isEmpty else { return 0 }
+        if let barAnchor { return min(max(barAnchor.position(at: calibratedTime), 0),
+                                      Double(bars.count)) }
+        return timelineFraction * Double(bars.count)
+    }
+    private var anchorModeLabel: String? {
+        guard isFollowing, let barAnchor else { return nil }
+        return barAnchor.mode.label
+    }
     private var currentBarIndex: Int? {
         _ = lyricsCursor.activeIndex
         guard !bars.isEmpty else { return nil }
         if isFollowing {
-            return min(Int(timelineFraction * Double(bars.count)), bars.count - 1)
+            return min(Int(barPosition), bars.count - 1)
         }
         if autoScroll { return min(scrollBar, bars.count - 1) }
         return nil
@@ -125,7 +145,9 @@ struct QupuDetailView: View {
     private var isPreviewTimeline: Bool { !(isCurrentSong && player.duration > 0) && isFollowing }
     private var timelineDuration: Double {
         if isCurrentSong, player.duration > 0 { return player.duration }
-        let bpm = Double(tempo ?? 80)
+        // 160 预览拍速：无拍速按 72（159 默认 80 把约 49 小节压到
+        // 约 147 秒，预览推进明显快于原曲）。
+        let bpm = Double(tempo ?? 72)
         let barsDuration = Double(max(bars.count, 1) * beatsPerBar) * 60.0 / max(bpm, 30)
         return max(barsDuration, 30)
     }
@@ -222,8 +244,8 @@ struct QupuDetailView: View {
                 withAnimation(.linear(duration: 0.07)) {
                     if kind == .tab || kind == .function, let bar = currentBarIndex {
                         let rowProgress = bars.isEmpty ? 0
-                            : (timelineFraction * Double(bars.count)
-                               - Double(rowStart(for: bar))) / Double(max(tabPerRow, 1))
+                            : (barPosition - Double(rowStart(for: bar)))
+                              / Double(max(tabPerRow, 1))
                         let anchorY = 0.58 - min(max(rowProgress, 0), 1) * 0.16
                         proxy.scrollTo("qupu-row-\(rowStart(for: bar))",
                                        anchor: UnitPoint(x: 0.5, y: anchorY))
@@ -305,6 +327,12 @@ struct QupuDetailView: View {
                     smoothPosition = target
                 }
             }
+        }
+        .task(id: anchorKey) { rebuildAnchors() }
+        .task(id: isCurrentSong) {
+            // 160 锚定需要同步歌词：谱页播原曲时主动加载（播放页
+            // 之外默认不加载），拿到逐句时间戳后锚点自动重建。
+            if isCurrentSong { await player.loadCurrentLyricsIfNeeded() }
         }
         .onAppear { QupuChromeState.shared.enterDetail() }
         .onDisappear {
@@ -599,8 +627,56 @@ struct QupuDetailView: View {
                     Slider(value: $scrollSpeed, in: 0.3...2.5)
                 }
             }
+            calibrationRow
         }
         .aboveHorizontalScroller()
+    }
+
+    /// 160 对齐微调：谱比歌快点「谱快了」延后 1 秒，谱慢了提前；
+    /// 速度倍率整体放慢/加快。每首记住，下次打开自动生效。
+    private var calibrationRow: some View {
+        let calibration = store.calibration(songID: entry.id)
+        return HStack(spacing: 7) {
+            Text("对齐").font(.caption).foregroundStyle(.secondary)
+            chip("谱快了", selected: false) {
+                var value = calibration
+                value.offset += 1
+                store.setCalibration(songID: entry.id, value)
+            }
+            chip("谱慢了", selected: false) {
+                var value = calibration
+                value.offset -= 1
+                store.setCalibration(songID: entry.id, value)
+            }
+            Text(calibration.offset == 0 ? "偏移 0s"
+                 : "偏移 \(calibration.offset > 0 ? "+" : "")\(Int(calibration.offset))s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            chip("速度-", selected: false) {
+                var value = calibration
+                value.speed -= 0.02
+                store.setCalibration(songID: entry.id, value)
+            }
+            Text("\(Int((calibration.speed * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            chip("速度+", selected: false) {
+                var value = calibration
+                value.speed += 0.02
+                store.setCalibration(songID: entry.id, value)
+            }
+            if !calibration.isDefault {
+                chip("重置", selected: false) {
+                    store.setCalibration(songID: entry.id, QupuCalibration())
+                }
+            }
+            Spacer(minLength: 0)
+            if let anchorModeLabel {
+                Text(anchorModeLabel)
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
     }
 
     private func chip(_ title: String, selected: Bool, expand: Bool = false,
@@ -649,8 +725,35 @@ struct QupuDetailView: View {
 
     private var cursorFraction: Double {
         guard isFollowing, !bars.isEmpty else { return 0 }
-        let position = timelineFraction * Double(bars.count)
-        return position - floor(position)
+        return barPosition - floor(barPosition)
+    }
+
+    /// 锚定输入指纹：小节/行数、同步歌词条数、时长、版本变化即重建。
+    private var anchorKey: String {
+        let syncedCount = isCurrentSong ? (player.lyrics?.synchronizedLines.count ?? 0) : 0
+        return "\(bars.count)|\(score?.lines.count ?? 0)|\(syncedCount)"
+            + "|\(Int(timelineDuration))|\(selectedVersion?.id ?? "")|\(isCurrentSong)"
+    }
+
+    private func rebuildAnchors() {
+        let synced: [(time: Double, text: String)] = isCurrentSong
+            ? (player.lyrics?.synchronizedLines ?? []).map { ($0.time, $0.text) }
+            : []
+        if !bars.isEmpty {
+            barAnchor = QupuAnchorEngine.build(
+                units: bars.map {
+                    QupuAnchorEngine.Unit(lyric: $0.lyric, section: $0.section,
+                                          beats: $0.beats)
+                },
+                syncedLines: synced, duration: timelineDuration)
+        }
+        if let score, !score.lines.isEmpty {
+            lineAnchor = QupuAnchorEngine.build(
+                units: score.lines.map {
+                    QupuAnchorEngine.Unit(lyric: $0.plainText, section: $0.section)
+                },
+                syncedLines: synced, duration: timelineDuration)
+        }
     }
 
     // MARK: - 和弦谱（157 录屏形态）
@@ -728,14 +831,16 @@ struct QupuDetailView: View {
 
     private func playFromVisibleLine() {
         guard let score, !score.lines.isEmpty else { return }
-        let fraction = Double(min(max(lastVisibleLine, 0), score.lines.count - 1))
-            / Double(score.lines.count)
+        let line = Double(min(max(lastVisibleLine, 0), score.lines.count - 1))
+        // 160 从这里播按锚点反查时间，不再按行数比例线性估。
+        let target = lineAnchor?.time(atPosition: line)
+            ?? (line / Double(score.lines.count)) * timelineDuration
         userScrolledAway = false
         if isCurrentSong, player.duration > 0 {
-            player.seek(to: fraction * player.duration)
+            player.seek(to: min(max(target, 0), player.duration))
             if !player.isPlaying { player.togglePlayPause() }
         } else {
-            previewPosition = fraction * timelineDuration
+            previewPosition = min(max(target, 0), timelineDuration)
             previewPlaying = true
         }
     }
@@ -878,17 +983,25 @@ struct QupuDetailView: View {
         .modifier(QupuOptionalScoreSurface(enabled: !chordMode))
     }
 
+    /// 160 行连续位置（和弦/歌词模式与六线同锚定口径）。
+    private func linePosition(_ score: QupuScore) -> Double {
+        if let lineAnchor {
+            return min(max(lineAnchor.position(at: calibratedTime), 0),
+                       Double(score.lines.count))
+        }
+        return timelineFraction * Double(score.lines.count)
+    }
+
     private func highlightedLineIndex(_ score: QupuScore) -> Int? {
         _ = lyricsCursor.activeIndex
         guard isFollowing, !score.lines.isEmpty else { return nil }
-        return min(Int(timelineFraction * Double(score.lines.count)), score.lines.count - 1)
+        return min(Int(linePosition(score)), score.lines.count - 1)
     }
 
     /// 当前行内已唱比例 0...1（逐词卡拉 OK 高亮用）。
     private func lineProgress(lineIndex: Int, lineCount: Int) -> Double {
-        guard isFollowing, lineCount > 0 else { return 0 }
-        let position = timelineFraction * Double(lineCount)
-        return min(max(position - Double(lineIndex), 0), 1)
+        guard isFollowing, lineCount > 0, let score else { return 0 }
+        return min(max(linePosition(score) - Double(lineIndex), 0), 1)
     }
 
     @ViewBuilder

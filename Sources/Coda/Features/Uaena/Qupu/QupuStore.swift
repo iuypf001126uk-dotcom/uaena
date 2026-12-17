@@ -63,6 +63,8 @@ final class QupuStore: ObservableObject {
     @Published private(set) var transcribedCustomNames: [String: String] = [:]
     /// 求谱队列（158 结构化记录，含来源/链接/本地文件引用）。
     @Published private(set) var requestRecords: [QupuRequestRecord] = []
+    /// 每首对齐校准（160 偏移/速度微调，本地记住）。
+    @Published private(set) var calibrations: [String: QupuCalibration] = [:]
 
     private var scoreCache: [String: QupuScore] = [:]
     private var loadedOnce = false
@@ -77,6 +79,7 @@ final class QupuStore: ObservableObject {
         static let transcribeRequested = "uaena.qupu.transcribeRequested"
         static let transcribedNames = "uaena.qupu.transcribedNames"
         static let requestsData = "uaena.qupu.requestsData"
+        static let calibrations = "uaena.qupu.calibrations"
     }
 
     private init() {
@@ -98,7 +101,29 @@ final class QupuStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([QupuRequestRecord].self, from: data) {
             requestRecords = decoded
         }
+        if let data = defaults.data(forKey: Keys.calibrations),
+           let decoded = try? JSONDecoder().decode([String: QupuCalibration].self, from: data) {
+            calibrations = decoded
+        }
         songs = Self.readCachedIndex() ?? QupuSeedData.index
+    }
+
+    func calibration(songID: String) -> QupuCalibration {
+        calibrations[songID] ?? QupuCalibration()
+    }
+
+    func setCalibration(songID: String, _ calibration: QupuCalibration) {
+        var value = calibration
+        value.offset = min(max(value.offset, -30), 30)
+        value.speed = min(max(value.speed, 0.7), 1.3)
+        if value.isDefault {
+            calibrations.removeValue(forKey: songID)
+        } else {
+            calibrations[songID] = value
+        }
+        if let data = try? JSONEncoder().encode(calibrations) {
+            UserDefaults.standard.set(data, forKey: Keys.calibrations)
+        }
     }
 
     var allSongs: [QupuSongEntry] { imported + songs }
