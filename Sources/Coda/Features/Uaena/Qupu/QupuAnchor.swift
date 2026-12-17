@@ -154,7 +154,7 @@ enum QupuAnchorEngine {
             // 相近。重复副歌/末段原句与首段近似行同分时，优先比例
             // 相近者，避免把首段片段锚到全曲末尾把中段拉到极慢。
             let adjusted: [[Double]] = fragments.enumerated().map { fi, fragment in
-                usableSynced.map { line in
+                usableSynced.enumerated().map { li, line in
                     let positionFraction = Double(fragment.unit) / total
                     let timeFraction = line.time / safeDuration
                     return scores[fi][li] - 0.6 * abs(timeFraction - positionFraction)
