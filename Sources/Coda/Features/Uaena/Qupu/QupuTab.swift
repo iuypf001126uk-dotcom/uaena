@@ -65,7 +65,7 @@ struct QupuTabBar: Codable, Hashable, Identifiable {
 enum QupuTabGenerator {
     /// 由弹唱谱生成六线谱：前奏分解、主歌分解、副歌扫弦、桥段分解、尾奏收尾。
     /// transpose 已作用于和弦名，指法随之变化。
-    static func bars(score: QupuScore, transpose: Int) -> [QupuTabBar] {
+    static func bars(score: QupuScore, transpose: Int, strumVerse: Bool = false) -> [QupuTabBar] {
         var result: [QupuTabBar] = []
         var barID = 0
         let key = QupuTranspose.key(score.key, by: transpose) ?? "C"
@@ -93,7 +93,7 @@ enum QupuTabGenerator {
             if line.section == "前奏" || line.section == "尾奏" { continue }
             let section = line.section ?? currentSection
             let isChorus = (section ?? "").contains("副歌")
-            let style: Style = isChorus ? .strum : .arpeggio
+            let style: Style = (isChorus || strumVerse) ? .strum : .arpeggio
             var firstInLine = true
             for segment in line.segments {
                 if let raw = segment.chord { lastChord = chordName(raw) }

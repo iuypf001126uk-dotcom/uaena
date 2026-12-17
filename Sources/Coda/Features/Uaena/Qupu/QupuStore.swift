@@ -15,6 +15,10 @@ final class QupuStore: ObservableObject {
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var recents: [String] = []
     @Published private(set) var imported: [QupuSongEntry] = []
+    /// 我的修改版（按歌 id 本地保存，不覆盖其他来源版本）。
+    @Published private(set) var editedScores: [String: QupuEditedScore] = [:]
+    /// 每首歌上次选择的谱版本 id。
+    @Published private(set) var versionChoices: [String: String] = [:]
 
     private var scoreCache: [String: QupuScore] = [:]
     private var loadedOnce = false
@@ -24,6 +28,8 @@ final class QupuStore: ObservableObject {
         static let recents = "uaena.qupu.recents"
         static let importedIndex = "uaena.qupu.importedIndex"
         static let requests = "uaena.qupu.requests"
+        static let edited = "uaena.qupu.edited"
+        static let versionChoices = "uaena.qupu.versionChoices"
     }
 
     private init() {
@@ -34,6 +40,11 @@ final class QupuStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([QupuSongEntry].self, from: data) {
             imported = decoded
         }
+        if let data = defaults.data(forKey: Keys.edited),
+           let decoded = try? JSONDecoder().decode([String: QupuEditedScore].self, from: data) {
+            editedScores = decoded
+        }
+        versionChoices = defaults.dictionary(forKey: Keys.versionChoices) as? [String: String] ?? [:]
         songs = Self.readCachedIndex() ?? QupuSeedData.index
     }
 
@@ -185,6 +196,39 @@ final class QupuStore: ObservableObject {
         }
         UserDefaults.standard.set(Array(favorites), forKey: Keys.favorites)
         UserDefaults.standard.set(recents, forKey: Keys.recents)
+    }
+
+    // MARK: - 修改版与版本选择（本地保存）
+
+    func saveEdited(_ edited: QupuEditedScore) {
+        editedScores[edited.songID] = edited
+        persistEdited()
+        versionChoices[edited.songID] = "user"
+        persistVersionChoices()
+        RunLog.info(.app, "曲谱修改已保存：\(edited.title)")
+    }
+
+    func removeEdited(songID: String) {
+        editedScores.removeValue(forKey: songID)
+        persistEdited()
+        if versionChoices[songID] == "user" {
+            versionChoices.removeValue(forKey: songID)
+            persistVersionChoices()
+        }
+    }
+
+    func chooseVersion(songID: String, versionID: String) {
+        versionChoices[songID] = versionID
+        persistVersionChoices()
+    }
+
+    private func persistEdited() {
+        if let data = try? JSONEncoder().encode(editedScores) {
+            UserDefaults.standard.set(data, forKey: Keys.edited)
+        }
+    }
+    private func persistVersionChoices() {
+        UserDefaults.standard.set(versionChoices, forKey: Keys.versionChoices)
     }
 
     // MARK: - 求谱（先本地记录，服务器接口就绪后可上报；不含账号信息）

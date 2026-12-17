@@ -27,6 +27,8 @@ struct QupuDetailView: View {
     @State private var selectedChord: String?
     @State private var isSearchingTrack = false
     @State private var landscape = false
+    @State private var showEditor = false
+    @State private var selectedVersionID: String?
     @State private var countIn = false
     @State private var loopSection = false
 
@@ -46,18 +48,19 @@ struct QupuDetailView: View {
         guard let track = player.currentTrack else { return false }
         return entry.matches(trackName: track.name, artistNames: track.artistNames)
     }
-    private var bars: [QupuTabBar] {
+    private var versions: [QupuScoreVersion] {
         guard let score else { return [] }
-        if let remote = entry.tab, !remote.isEmpty {
-            return remote.map { bar in
-                var copy = bar
-                copy.chord = QupuTranspose.chord(bar.chord, by: transpose)
-                return copy
-            }
-        }
-        return QupuTabGenerator.bars(score: score, transpose: transpose)
+        return QupuVersionBuilder.versions(
+            entry: entry, score: score, transpose: transpose,
+            edited: store.editedScores[entry.id])
     }
-    private var isGeneratedTab: Bool { entry.tab?.isEmpty ?? true }
+    private var selectedVersion: QupuScoreVersion? {
+        let all = versions
+        let wanted = selectedVersionID ?? store.versionChoices[entry.id]
+        return all.first(where: { $0.id == wanted }) ?? all.first
+    }
+    private var bars: [QupuTabBar] { selectedVersion?.bars ?? [] }
+    private var isGeneratedTab: Bool { selectedVersion?.kind == .generated }
     private var difficulty: (stars: Double, playablePercent: Int) {
         if let stars = score?.difficulty ?? entry.difficulty {
             return (stars, QupuTabGenerator.difficulty(chords: score?.allChords ?? []).playablePercent)
@@ -94,6 +97,7 @@ struct QupuDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     header
                     infoRow
+                    versionRow
                     rangeBar
                     toolChips
                     if let score {
@@ -165,6 +169,14 @@ struct QupuDetailView: View {
         .onDisappear {
             metronome.stop()
             autoScroll = false
+        }
+        .sheet(isPresented: $showEditor) {
+            if let version = selectedVersion {
+                QupuEditorView(entry: entry, baseVersion: version,
+                               edited: store.editedScores[entry.id],
+                               onSave: { store.saveEdited($0) },
+                               onRestore: { store.removeEdited(songID: entry.id) })
+            }
         }
         .sheet(item: Binding(
             get: { selectedChord.map { QupuChordSheetItem(chord: $0) } },
@@ -241,6 +253,48 @@ struct QupuDetailView: View {
         .accessibilityLabel("谱种切换")
     }
 
+    /// 谱版本选择（多版本才显示）：真扒/网上整理/生成可弹/我的修改，
+    /// 标注来源性质，记住上次选择。
+    @ViewBuilder
+    private var versionRow: some View {
+        let all = versions
+        if all.count > 1 {
+            HStack(spacing: 8) {
+                Text("谱版本").font(.caption).foregroundStyle(.secondary)
+                Menu {
+                    ForEach(all) { version in
+                        Button {
+                            selectedVersionID = version.id
+                            store.chooseVersion(songID: entry.id, versionID: version.id)
+                        } label: {
+                            Label(version.title,
+                                  systemImage: selectedVersion?.id == version.id
+                                      ? "checkmark" : "music.note.list")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(selectedVersion?.title ?? "选择版本")
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .compatGlass(interactive: true, in: Capsule(),
+                                 extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                if let version = selectedVersion {
+                    Text(version.note).font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .aboveHorizontalScroller()
+        }
+    }
+
     private var rangeBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -257,9 +311,10 @@ struct QupuDetailView: View {
             HStack(spacing: 14) {
                 Text("拍号 \(score?.timeSignature ?? entry.timeSignature ?? "4/4")")
                 Text("原唱调 \(originalKey ?? "-")")
-                if kind == .tab {
-                    Text(isGeneratedTab ? "六线谱：按和弦生成的可弹版" : "六线谱：曲库逐小节数据")
+                if let version = selectedVersion {
+                    Text("\(version.title)：\(version.note)")
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
@@ -287,6 +342,7 @@ struct QupuDetailView: View {
                 chip("转调+", selected: false) { transpose = min(11, transpose + 1) }
                 chip("字号-", selected: false) { fontSize = max(13, fontSize - 1) }
                 chip("字号+", selected: false) { fontSize = min(24, fontSize + 1) }
+                chip("修改曲", selected: false) { showEditor = true }
                 chip(autoScroll ? "停滚动" : "自动滚动", selected: autoScroll) {
                     scrollBar = currentBarIndex ?? 0
                     autoScroll.toggle()
