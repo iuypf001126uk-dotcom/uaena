@@ -37,6 +37,19 @@ struct QupuDetailView: View {
     @State private var userScrolledAway = false
     @State private var lastVisibleLine = 0
     @State private var showTranscribeRename = false
+    @State private var showRequestSheet = false
+    /// 158 平滑时钟：30fps 插值锚定真实播放位置，游标/高亮连续推进不跳格。
+    @State private var smoothPosition: Double = 0
+    /// 每行小节数（手机 2 / iPad 宽屏 3），随可用宽度更新。
+    @State private var tabPerRow = 2
+    private var isPad: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
+    private func rowStart(for bar: Int) -> Int { bar - bar % max(tabPerRow, 1) }
     @State private var transcribeRenameText = ""
 
     private var beatsPerBar: Int {
@@ -99,9 +112,13 @@ struct QupuDetailView: View {
         let barsDuration = Double(max(bars.count, 1) * beatsPerBar) * 60.0 / max(bpm, 30)
         return max(barsDuration, 30)
     }
-    private var timelinePosition: Double {
+    private var rawTimelinePosition: Double {
         if isCurrentSong, player.duration > 0 { return min(max(player.progress, 0), player.duration) }
         return min(max(previewPosition, 0), timelineDuration)
+    }
+    private var timelinePosition: Double {
+        // 跟随时用平滑插值位置；未跟随（暂停预览等）用原始位置。
+        isFollowing ? min(max(smoothPosition, 0), timelineDuration) : rawTimelinePosition
     }
     private var timelineFraction: Double {
         timelineDuration > 0 ? min(max(timelinePosition / timelineDuration, 0), 1) : 0
@@ -123,21 +140,13 @@ struct QupuDetailView: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header
                     infoRow
                     versionRow
-                    if kind == .chord, isFollowing, let chord = currentChordName {
-                        QupuCurrentChordDiagram(chord: chord, instrument: instrument)
-                            .animation(.easeInOut(duration: 0.25), value: chord)
-                    }
-                    if isPreviewTimeline {
-                        Text("预览时间轴（未播原曲，按拍速跟随）")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
                     rangeBar
                     toolChips
                     if let score {
@@ -161,8 +170,10 @@ struct QupuDetailView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6) // 左右避让一起听边缘把手（16pt）
+                .frame(maxWidth: isPad ? 980 : .infinity)
+                .frame(maxWidth: .infinity)
                 // 底部留足：迷你播放栏+底栏+本页工具条都不许盖住谱面文字。
-                .padding(.bottom, 280)
+                .padding(.bottom, 28)
             }
             // 157 颜色统一：不自带死黑底，透出主窗口的页面底/全局自定义背景，
             // 与音乐库/设置/播放页一致；谱面卡片走半透明毛玻璃衬底。
@@ -173,26 +184,40 @@ struct QupuDetailView: View {
             .overlay(alignment: .bottom) {
                 if isFollowing, userScrolledAway {
                     returnCapsule(proxy)
-                        .padding(.bottom, 196)
+                        .padding(.bottom, 14)
                 }
             }
             .safeAreaInset(edge: .bottom) { bottomBar(proxy) }
+            .safeAreaInset(edge: .top) { currentChordHeader }
             .onChange(of: scrollBar) { bar in
-                withAnimation(.linear(duration: 0.9)) {
-                    proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+                withAnimation(.linear(duration: 1.1)) {
+                    proxy.scrollTo("qupu-row-\(rowStart(for: bar))", anchor: .center)
                 }
             }
-            .onChange(of: currentBarIndex) { bar in
-                guard let bar, !userScrolledAway else { return }
-                guard autoScroll || isFollowing else { return }
-                withAnimation(.linear(duration: 0.9)) {
-                    if isFollowing || kind == .tab {
-                        proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+            // 158 平滑自动滚动：每 0.25 秒小步线性跟随（锚点随行内
+            // 进度微移），连续滚动不是一跳一跳；用户滑离后停跟随。
+            .onChange(of: Int(timelinePosition * 4)) { _ in
+                guard isFollowing, !userScrolledAway else { return }
+                withAnimation(.linear(duration: 0.3)) {
+                    if kind == .tab || kind == .function, let bar = currentBarIndex {
+                        let rowProgress = bars.isEmpty ? 0
+                            : (timelineFraction * Double(bars.count)
+                               - Double(rowStart(for: bar))) / Double(max(tabPerRow, 1))
+                        let anchorY = 0.58 - min(max(rowProgress, 0), 1) * 0.16
+                        proxy.scrollTo("qupu-row-\(rowStart(for: bar))",
+                                       anchor: UnitPoint(x: 0.5, y: anchorY))
                     } else if let score, let line = highlightedLineIndex(score) {
-                        proxy.scrollTo("qupu-line-\(line)", anchor: .center)
+                        let progress = lineProgress(lineIndex: line, lineCount: score.lines.count)
+                        proxy.scrollTo("qupu-line-\(line)",
+                                       anchor: UnitPoint(x: 0.5, y: 0.56 - progress * 0.12))
                     }
                 }
             }
+        }
+        .onAppear { tabPerRow = geometry.size.width >= 680 ? 3 : 2 }
+        .onChange(of: geometry.size.width) { width in
+            tabPerRow = width >= 680 ? 3 : 2
+        }
         }
         .navigationTitle(entry.title)
         .task {
@@ -224,19 +249,48 @@ struct QupuDetailView: View {
         .task(id: previewPlaying) {
             guard previewPlaying else { return }
             while !Task.isCancelled && previewPlaying {
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try? await Task.sleep(nanoseconds: 33_000_000)
                 if Task.isCancelled || !previewPlaying { break }
-                previewPosition += 0.25 * scrollSpeed
+                previewPosition += 0.033 * scrollSpeed
                 if previewPosition >= timelineDuration {
                     if loopSection { previewPosition = 0 }
                     else { previewPlaying = false; previewPosition = 0 }
                 }
             }
         }
+        .task(id: isFollowing) {
+            guard isFollowing else { return }
+            smoothPosition = rawTimelinePosition
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                if Task.isCancelled { break }
+                let now = Date()
+                let dt = min(max(now.timeIntervalSince(last), 0), 0.2)
+                last = now
+                let target = rawTimelinePosition
+                if previewPlaying {
+                    smoothPosition = target
+                } else if isCurrentSong && player.isPlaying {
+                    // 预测+低通校正：真实位置约 80ms 一报，插值后连续推进。
+                    let predicted = smoothPosition + dt
+                    let drift = target - predicted
+                    smoothPosition = abs(drift) > 1.2 ? target : predicted + drift * 0.18
+                } else if abs(smoothPosition - target) > 0.002 {
+                    smoothPosition = target
+                }
+            }
+        }
+        .onAppear { QupuChromeState.shared.enterDetail() }
         .onDisappear {
+            QupuChromeState.shared.leaveDetail()
             metronome.stop()
             autoScroll = false
             previewPlaying = false
+        }
+        .sheet(isPresented: $showRequestSheet) {
+            QupuRequestSheet(prefillTitle: entry.title, prefillArtist: entry.artist,
+                             prefillSongID: entry.id)
         }
         .sheet(isPresented: $showEditor) {
             if let version = selectedVersion {
@@ -267,12 +321,41 @@ struct QupuDetailView: View {
     // MARK: - 头部信息（参考图：调/拍速/可弹% + 右上谱种下拉）
 
     private var header: some View {
-        VStack(spacing: 2) {
-            Text(entry.title).font(.headline)
-            Text(entry.artist).font(.caption).foregroundStyle(.secondary)
+        // 158 去重：歌名已在导航栏标题，页内只留歌手一行，不再挤爆。
+        Text(entry.artist)
+            .font(.subheadline).foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .aboveHorizontalScroller()
+    }
+
+    /// 顶部固定当前和弦大指法图（158：六线/功能/和弦/歌词模式都显示，
+    /// 随进行自动切换；固定在谱面上方不随滚动消失，同参考录屏）。
+    @ViewBuilder
+    private var currentChordHeader: some View {
+        if isFollowing, let chord = currentChordName {
+            VStack(spacing: 2) {
+                QupuCurrentChordDiagram(chord: chord, instrument: instrument)
+                    .animation(.easeInOut(duration: 0.25), value: chord)
+                if isPreviewTimeline {
+                    Text("预览时间轴（未播原曲，按拍速跟随）")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: isPad ? 520 : .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background {
+                ZStack {
+                    UaenaBackgroundLayer(fullScreen: false)
+                    Rectangle().fill(.ultraThinMaterial)
+                        .opacity(GlassSurfaceStyle.sheetTintOpacity + 0.35)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
+            .overlay(alignment: .bottom) { Divider().opacity(0.4) }
         }
-        .frame(maxWidth: .infinity)
-        .aboveHorizontalScroller()
     }
 
     private var infoRow: some View {
@@ -360,16 +443,12 @@ struct QupuDetailView: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    if let version = selectedVersion {
-                        Text(version.note).font(.caption2).foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
                     Spacer(minLength: 0)
                 }
             }
             HStack(spacing: 8) {
                 if let transcribed {
-                    Label("\(transcribed.title) · 已扒好，离线可看",
+                    Label("已缓存 · 离线可看",
                           systemImage: "checkmark.seal")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -395,8 +474,7 @@ struct QupuDetailView: View {
                         .lineLimit(1)
                 } else {
                     Button {
-                        store.requestTranscribe(entry)
-                        ToastCenter.shared.show("已记下，扒好会缓存到这首歌里")
+                        showRequestSheet = true
                     } label: {
                         Label("让 Uaena 扒谱", systemImage: "hand.raised")
                             .font(.caption.weight(.semibold))
@@ -407,7 +485,7 @@ struct QupuDetailView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    Text("扒好后缓存到这首歌里，下次直接看")
+                    Text("扒好后缓存到这首歌")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -444,19 +522,20 @@ struct QupuDetailView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Image(systemName: "mic").font(.caption)
-                rangeText.font(.caption)
-                Spacer(minLength: 0)
+                rangeText.font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
                 Text("我的音域").font(.caption).underline()
                     .foregroundStyle(.secondary)
+                    .padding(.trailing, 2)
             }
             .padding(.vertical, 2)
             HStack(spacing: 14) {
                 Text("拍号 \(score?.timeSignature ?? entry.timeSignature ?? "4/4")")
                 Text("原唱调 \(originalKey ?? "-")")
                 if let version = selectedVersion {
-                    Text("\(version.title)：\(version.note)")
+                    Text(version.note)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -465,22 +544,25 @@ struct QupuDetailView: View {
         }
     }
 
-    /// 紧凑工具 chips：乐器/转调/字号/自动滚动一行横滑，不堆大卡片。
+    /// 工具区两行（158）：乐器四选一整行均分、转调/字号/修改曲/
+    /// 自动滚动第二行，全部完整可见不溢出不横滑藏字。
     private var toolChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        VStack(spacing: 7) {
             HStack(spacing: 7) {
                 ForEach(QupuInstrument.allCases) { item in
-                    chip(item.title, selected: instrument == item) {
+                    chip(item.title, selected: instrument == item, expand: true) {
                         instrument = item
                         if item == .piano { kind = .function }
                         if item == .sing { kind = .chord }
                         if item == .guitar || item == .ukulele { kind = .tab }
                     }
                 }
-                Divider().frame(height: 18)
+            }
+            HStack(spacing: 7) {
                 chip("转调-", selected: false) { transpose = max(-11, transpose - 1) }
                 Text(transpose == 0 ? "原调" : "\(transpose > 0 ? "+" : "")\(transpose)")
                     .font(.caption.monospacedDigit())
+                    .frame(minWidth: 34)
                 chip("转调+", selected: false) { transpose = min(11, transpose + 1) }
                 chip("字号-", selected: false) { fontSize = max(13, fontSize - 1) }
                 chip("字号+", selected: false) { fontSize = min(24, fontSize + 1) }
@@ -489,20 +571,26 @@ struct QupuDetailView: View {
                     scrollBar = currentBarIndex ?? 0
                     autoScroll.toggle()
                 }
-                if autoScroll {
-                    Slider(value: $scrollSpeed, in: 0.3...2.5).frame(width: 110)
+                Spacer(minLength: 0)
+            }
+            if autoScroll {
+                HStack(spacing: 8) {
+                    Text("滚动速度").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: $scrollSpeed, in: 0.3...2.5)
                 }
             }
-            .padding(.vertical, 2)
         }
         .aboveHorizontalScroller()
     }
 
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, selected: Bool, expand: Bool = false,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .padding(.horizontal, 11)
+                .lineLimit(1)
+                .frame(maxWidth: expand ? .infinity : nil)
+                .padding(.horizontal, expand ? 4 : 11)
                 .padding(.vertical, 7)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .background { if selected { Capsule().fill(Theme.accent) } }
@@ -520,7 +608,7 @@ struct QupuDetailView: View {
         switch kind {
         case .tab:
             QupuTabScoreView(bars: bars, currentBar: currentBarIndex,
-                             cursorFraction: cursorFraction) { chord in
+                             cursorFraction: cursorFraction, perRow: tabPerRow) { chord in
                 selectedChord = chord
             }
             chordStrip(score)
@@ -587,7 +675,7 @@ struct QupuDetailView: View {
                 userScrolledAway = false
                 withAnimation {
                     if kind == .tab, let bar = currentBarIndex {
-                        proxy.scrollTo("qupu-row-\(bar - bar % 2)", anchor: .center)
+                        proxy.scrollTo("qupu-row-\(rowStart(for: bar))", anchor: .center)
                     } else if let score, let line = highlightedLineIndex(score) {
                         proxy.scrollTo("qupu-line-\(line)", anchor: .center)
                     }
@@ -790,7 +878,8 @@ struct QupuDetailView: View {
         let tokens = line.segments.flatMap { segment in
             segment.lyric.split(separator: " ").map(String.init)
         }
-        let sungCount = Int((progress * Double(max(tokens.count, 1))).rounded(.down))
+        let sungExact = progress * Double(max(tokens.count, 1))
+        let sungCount = Int(sungExact.rounded(.down))
         VStack(alignment: .leading, spacing: 1) {
             if showChords {
                 // 和弦名用现有主题强调色在歌词上方左对齐（多和弦行按段排布）。
@@ -820,6 +909,7 @@ struct QupuDetailView: View {
                 } else {
                     // 逐词高亮：唱到的词变粉红；换和弦处的词加下划线。
                     FlowTokens(tokens: tokens, sungCount: highlighted ? sungCount : 0,
+                               currentFraction: highlighted ? sungExact - Double(sungCount) : 0,
                                fontSize: fontSize, pink: pink)
                 }
                 Spacer(minLength: 0)
@@ -843,6 +933,7 @@ struct QupuDetailView: View {
         VStack(spacing: 0) {
             // 段落导航条 + 难度星级
             HStack(spacing: 0) {
+                ScrollViewReader { sectionProxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
                         ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
@@ -850,7 +941,7 @@ struct QupuDetailView: View {
                                 userScrolledAway = false
                                 scrollBar = section.bar
                                 withAnimation {
-                                    proxy.scrollTo("qupu-row-\(section.bar - section.bar % 2)",
+                                    proxy.scrollTo("qupu-row-\(rowStart(for: section.bar))",
                                                    anchor: .top)
                                 }
                             } label: {
@@ -862,15 +953,27 @@ struct QupuDetailView: View {
                                         Text("\(occurrence)").font(.system(size: 8, weight: .bold))
                                     }
                                 }
+                                .foregroundStyle(currentSectionName == section.name
+                                                 ? Theme.accent : Color.primary)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
                                 .background(currentSectionName == section.name
-                                            ? Color.primary.opacity(0.14) : Color.clear)
+                                            ? Theme.accent.opacity(0.16) : Color.clear)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .id("qupu-section-\(section.bar)")
                         }
                     }
+                }
+                .onChange(of: currentSectionName) { name in
+                    guard let name,
+                          let section = sections.last(where: { $0.name == name })
+                    else { return }
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        sectionProxy.scrollTo("qupu-section-\(section.bar)", anchor: .center)
+                    }
+                }
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 2) {
@@ -909,6 +1012,11 @@ struct QupuDetailView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if isFollowing {
+                    Text("\(fmtTime(timelinePosition)) / \(fmtTime(timelineDuration))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
                 if isSearchingTrack { ProgressView() }
                 Button {
                     if previewPlaying {
@@ -939,11 +1047,21 @@ struct QupuDetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            // 给悬浮迷你栏/底栏留位，工具条不与之重叠盖字。
-            .padding(.bottom, 86)
         }
-        .compatGlass(in: Rectangle(),
-                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+        // 158 单一底部控制区：迷你栏/底栏已在谱页收起（QupuChromeState），
+        // 这里不再给悬浮栏留位；背景走全局背景层+强模糊材质，谱面不透底压字，
+        // 配色与外面统一、开全局就全局一样。
+        .frame(maxWidth: isPad ? 980 : .infinity)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                UaenaBackgroundLayer(fullScreen: false)
+                Rectangle().fill(.ultraThinMaterial)
+                    .opacity(GlassSurfaceStyle.sheetTintOpacity + 0.35)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) { Divider().opacity(0.4) }
     }
 
     private var currentSectionName: String? {
@@ -1090,6 +1208,7 @@ struct QupuNowPlayingSheet: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var store = QupuStore.shared
     @State private var instrument: QupuInstrument = .guitar
+    @State private var showRequestSheet = false
 
     var body: some View {
         NavigationStack {
@@ -1108,8 +1227,7 @@ struct QupuNowPlayingSheet: View {
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         Button {
-                            store.submitRequest(title: track.name, artist: track.artistNames)
-                            ToastCenter.shared.show("已记下，扒好会缓存到这首歌里")
+                            showRequestSheet = true
                         } label: {
                             Label("让 Uaena 扒谱", systemImage: "hand.raised")
                                 .font(.subheadline.weight(.semibold))
@@ -1138,6 +1256,10 @@ struct QupuNowPlayingSheet: View {
             }
         }
         .task { await store.loadIfNeeded() }
+        .sheet(isPresented: $showRequestSheet) {
+            QupuRequestSheet(prefillTitle: track.name, prefillArtist: track.artistNames,
+                             prefillSongID: nil)
+        }
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -1148,15 +1270,32 @@ struct QupuNowPlayingSheet: View {
 private struct FlowTokens: View {
     let tokens: [String]
     let sungCount: Int
+    /// 当前词内已唱比例 0...1（158 逐词平滑推进，词内按比例着色）。
+    var currentFraction: Double = 0
     let fontSize: Double
     let pink: Color
     var body: some View {
         QupuFlowLayout(spacing: 5, lineSpacing: 4) {
             ForEach(Array(tokens.enumerated()), id: \.offset) { index, token in
-                Text(token)
-                    .font(.system(size: fontSize))
-                    .foregroundStyle(index < sungCount ? pink : Color.primary)
-                    .fontWeight(index == sungCount - 1 ? .bold : .regular)
+                if index == sungCount, currentFraction > 0 {
+                    ZStack(alignment: .leading) {
+                        Text(token).font(.system(size: fontSize))
+                        Text(token).font(.system(size: fontSize).weight(.bold))
+                            .foregroundStyle(pink)
+                            .mask(alignment: .leading) {
+                                GeometryReader { proxy in
+                                    Rectangle()
+                                        .frame(width: proxy.size.width
+                                               * min(max(currentFraction, 0), 1))
+                                }
+                            }
+                    }
+                } else {
+                    Text(token)
+                        .font(.system(size: fontSize))
+                        .foregroundStyle(index < sungCount ? pink : Color.primary)
+                        .fontWeight(index == sungCount - 1 ? .bold : .regular)
+                }
             }
         }
     }

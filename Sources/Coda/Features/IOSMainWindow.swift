@@ -810,6 +810,10 @@ public struct IOSMainWindow: View {
     @StateObject private var updater = IOSUpdater.shared
     @StateObject private var artworkStore = NowPlayingArtworkStore()
     @StateObject private var mergeBottomBarController = MergeBottomBarController()
+    /// 158 谱页沉浸：曲谱详情打开时收起迷你栏/底栏，只留谱页自己的
+    /// 一个底部控制区；返回后恢复。不改 MiniPlayerAccessoryModifier 身份，
+    /// 只切 isEnabled（同横屏/Safari 胶囊既有路子，zoom 源不丢）。
+    @ObservedObject private var qupuChrome = QupuChromeState.shared
     @ObservedObject private var islandHUD = DynamicIslandHUDController.shared
     @State private var pendingPlayerDestination: (() -> Void)?
     @State private var destinationRouter = DestinationRouter()
@@ -1093,7 +1097,7 @@ public struct IOSMainWindow: View {
                                value: PhoneCoverFlow.Page(tab: selectedTab, path: path.wrappedValue) != nil)
                 }
                 .overlay {
-                    if isPhoneLandscape {
+                    if isPhoneLandscape && !qupuChrome.isDetailActive {
                         // Above Cover Flow, so the bar and the back button stay put while it is
                         // pushed in and out; while a row is up they act through it.
                         ZStack {
@@ -1156,6 +1160,7 @@ public struct IOSMainWindow: View {
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
             isEnabled: !isPhoneLandscape && !usesSafariCompactBar && !usesMergeBottomBar
+                && !qupuChrome.isDetailActive
         ))
     }
 
@@ -1171,10 +1176,12 @@ public struct IOSMainWindow: View {
                 // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
                 // being found as the Now Playing zoom source, so the player grew out of, and
                 // shrank back into, the middle of the screen.
-                .contentMargins(.bottom, isPhoneLandscape ? LandscapeChromeBar.height : (usesSafariCompactBar ? 74 : (usesMergeBottomBar ? 138 : 0)))
-                .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape || usesSafariCompactBar || usesMergeBottomBar))
+                .contentMargins(.bottom, qupuChrome.isDetailActive ? 0 : (isPhoneLandscape ? LandscapeChromeBar.height : (usesSafariCompactBar ? 74 : (usesMergeBottomBar ? 138 : 0))))
+                .background(NativeTabBarVisibility(hidesBar: isPhoneLandscape || usesSafariCompactBar || usesMergeBottomBar || qupuChrome.isDetailActive))
 
-            if usesSafariCompactBar {
+            if qupuChrome.isDetailActive {
+                EmptyView()
+            } else if usesSafariCompactBar {
                 SafariCompactBottomBar(
                     selectedTab: tabSelection,
                     onReselect: popToRoot,
@@ -1268,7 +1275,7 @@ public struct IOSMainWindow: View {
             .onChange(of: selectedTab) { pagerTab = $0 }
             .simultaneousGesture(mergeBottomBarGesture)
 
-            if !isPhoneLandscape {
+            if !isPhoneLandscape && !qupuChrome.isDetailActive {
                 if usesSafariCompactBar {
                     SafariCompactBottomBar(
                         selectedTab: tabSelection,

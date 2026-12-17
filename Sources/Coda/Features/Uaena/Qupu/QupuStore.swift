@@ -1,8 +1,45 @@
+import AVFoundation
+import Combine
 import Foundation
 
 /// 曲谱插件数据层：远程曲库拉取 + 本地缓存 + 收藏/最近/导入/求谱。
 /// 远程库在我们自己的服务器（i 域名 /qupu/ 静态文件），加歌不发版；
 /// 拉不到时用本地缓存，缓存也没有就显示空态，绝不挡其他功能。
+
+/// 谱页沉浸状态（158）：曲谱详情打开时主窗口收起迷你栏/底栏，
+/// 谱页只留自己的一个底部控制区，不再三层叠罗汉压字；
+/// 返回/关闭后计数归零，迷你栏/底栏恢复。用计数支持播放页
+/// sheet 内再开谱页等嵌套。
+@MainActor
+final class QupuChromeState: ObservableObject {
+    static let shared = QupuChromeState()
+    @Published private(set) var detailCount = 0
+    var isDetailActive: Bool { detailCount > 0 }
+    func enterDetail() { detailCount += 1 }
+    func leaveDetail() { detailCount = max(0, detailCount - 1) }
+}
+
+/// 求谱来源类型（158 弹窗三入口+手动兜底）。
+enum QupuRequestSource: String, Codable {
+    case search, link, localFile, manual, library
+}
+
+/// 一条求谱记录：歌名/歌手/歌曲标识/平台链接/本地文件引用。
+/// 本地文件只存本机沙盒，不上传（真连通通道未建）。
+struct QupuRequestRecord: Codable, Identifiable, Hashable {
+    var id: String = UUID().uuidString
+    var title: String
+    var artist: String
+    var source: QupuRequestSource = .manual
+    var songID: String?
+    var link: String?
+    var localFileName: String?
+    /// 沙盒内相对路径（Documents 下），后续扒谱凭此拿到原曲文件。
+    var localFileRelativePath: String?
+    var durationSeconds: Double?
+    var createdAt: Date = Date()
+}
+
 @MainActor
 final class QupuStore: ObservableObject {
     static let shared = QupuStore()
@@ -24,6 +61,8 @@ final class QupuStore: ObservableObject {
     @Published private(set) var transcribeRequestedIDs: Set<String> = []
     /// Uaena 扒谱版自定义名（按歌 id 本地保存，远程更新不冲掉）。
     @Published private(set) var transcribedCustomNames: [String: String] = [:]
+    /// 求谱队列（158 结构化记录，含来源/链接/本地文件引用）。
+    @Published private(set) var requestRecords: [QupuRequestRecord] = []
 
     private var scoreCache: [String: QupuScore] = [:]
     private var loadedOnce = false
@@ -37,6 +76,7 @@ final class QupuStore: ObservableObject {
         static let versionChoices = "uaena.qupu.versionChoices"
         static let transcribeRequested = "uaena.qupu.transcribeRequested"
         static let transcribedNames = "uaena.qupu.transcribedNames"
+        static let requestsData = "uaena.qupu.requestsData"
     }
 
     private init() {
@@ -54,6 +94,10 @@ final class QupuStore: ObservableObject {
         versionChoices = defaults.dictionary(forKey: Keys.versionChoices) as? [String: String] ?? [:]
         transcribeRequestedIDs = Set(defaults.stringArray(forKey: Keys.transcribeRequested) ?? [])
         transcribedCustomNames = defaults.dictionary(forKey: Keys.transcribedNames) as? [String: String] ?? [:]
+        if let data = defaults.data(forKey: Keys.requestsData),
+           let decoded = try? JSONDecoder().decode([QupuRequestRecord].self, from: data) {
+            requestRecords = decoded
+        }
         songs = Self.readCachedIndex() ?? QupuSeedData.index
     }
 
@@ -250,7 +294,7 @@ final class QupuStore: ObservableObject {
         transcribeRequestedIDs.insert(entry.id)
         UserDefaults.standard.set(Array(transcribeRequestedIDs),
                                   forKey: Keys.transcribeRequested)
-        submitRequest(title: entry.title, artist: entry.artist, songID: entry.id)
+        submitRequest(title: entry.title, artist: entry.artist, songID: entry.id, source: .library)
     }
 
     func hasRequestedTranscribe(songID: String) -> Bool {
@@ -271,23 +315,76 @@ final class QupuStore: ObservableObject {
 
     // MARK: - 求谱（先本地记录，服务器接口就绪后可上报；不含账号信息）
 
-    func submitRequest(title: String, artist: String, songID: String? = nil) {
+    func submitRequest(title: String, artist: String, songID: String? = nil,
+                       source: QupuRequestSource = .manual, link: String? = nil,
+                       localFileName: String? = nil,
+                       localFileRelativePath: String? = nil,
+                       durationSeconds: Double? = nil) {
+        let record = QupuRequestRecord(
+            title: title, artist: artist, source: source, songID: songID,
+            link: link, localFileName: localFileName,
+            localFileRelativePath: localFileRelativePath,
+            durationSeconds: durationSeconds)
+        requestRecords.removeAll {
+            $0.title == title && $0.artist == artist && $0.source == source
+                && $0.link == link && $0.localFileRelativePath == localFileRelativePath
+        }
+        if let songID {
+            transcribeRequestedIDs.insert(songID)
+            UserDefaults.standard.set(Array(transcribeRequestedIDs),
+                                      forKey: Keys.transcribeRequested)
+        }
+        requestRecords.append(record)
+        requestRecords = Array(requestRecords.suffix(50))
+        if let data = try? JSONEncoder().encode(requestRecords) {
+            UserDefaults.standard.set(data, forKey: Keys.requestsData)
+        }
+        // 旧版字符串队列同步一份，兼容已装版本的记录口径。
         let defaults = UserDefaults.standard
         var list = defaults.stringArray(forKey: Keys.requests) ?? []
         let item = "\(title) - \(artist)"
         if !list.contains(item) { list.append(item) }
         defaults.set(Array(list.suffix(50)), forKey: Keys.requests)
-        RunLog.info(.app, "曲谱求谱已记录：\(item)")
+        RunLog.info(.app, "曲谱求谱已记录：\(item)（来源 \(source.rawValue)）")
         Task {
             var request = URLRequest(url: Self.baseURL.appendingPathComponent("request"))
             request.httpMethod = "POST"
             request.timeoutInterval = 10
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var payload: [String: String] = ["title": title, "artist": artist]
+            var payload: [String: String] = ["title": title, "artist": artist,
+                                             "source": source.rawValue]
             if let songID { payload["songID"] = songID }
+            if let link { payload["link"] = link }
+            // 本地文件只上报文件名/时长，文件本身只存本机不上传。
+            if let localFileName { payload["localFileName"] = localFileName }
+            if let durationSeconds { payload["durationSeconds"] = String(Int(durationSeconds)) }
             request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
             _ = try? await URLSession.shared.data(for: request)
         }
+    }
+
+    /// 本地音乐文件复制进沙盒 Documents/uaena-qupu-requests/，
+    /// 返回相对路径+文件名+时长；失败返回 nil。文件不上传。
+    func importLocalAudio(url: URL) async -> (relativePath: String, fileName: String, duration: Double?)? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let manager = FileManager.default
+        guard let documents = manager.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return nil }
+        let folder = documents.appendingPathComponent("uaena-qupu-requests", isDirectory: true)
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fileName = url.lastPathComponent
+        let destination = folder.appendingPathComponent("\(UUID().uuidString)-\(fileName)")
+        do {
+            try manager.copyItem(at: url, to: destination)
+        } catch {
+            RunLog.warning(.app, "曲谱本地文件复制失败：\(error.localizedDescription)")
+            return nil
+        }
+        let asset = AVURLAsset(url: destination)
+        let duration = try? await asset.load(.duration).seconds
+        let relative = "uaena-qupu-requests/\(destination.lastPathComponent)"
+        return (relative, fileName, (duration?.isFinite == true && (duration ?? 0) > 0) ? duration : nil)
     }
 
     // MARK: - 文件缓存

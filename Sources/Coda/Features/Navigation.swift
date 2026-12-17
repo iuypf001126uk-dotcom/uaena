@@ -434,10 +434,11 @@ private struct PageHeaderTopPadding: ViewModifier {
 
 private struct IPadPlayerContentInset: ViewModifier {
     @Environment(\.compactWindowLayout) private var compactWindowLayout
+    @ObservedObject private var qupuChrome = QupuChromeState.shared
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if compactWindowLayout {
+        if compactWindowLayout || qupuChrome.isDetailActive {
             content
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {

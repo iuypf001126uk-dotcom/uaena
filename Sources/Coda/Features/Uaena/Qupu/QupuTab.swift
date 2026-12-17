@@ -222,29 +222,65 @@ struct QupuTabScoreView: View {
     var currentBar: Int?
     /// 当前小节内游标拍位 0...1。
     var cursorFraction: Double = 0
+    /// 每行小节数：手机 2、iPad 宽屏 3（158 两端适配，不只拉宽）。
+    var perRow: Int = 2
+    var onTapChord: (String) -> Void = { _ in }
+
+    static let rowHeight: CGFloat = 240
+    static let rowSpacing: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { proxy in
+            let rows = stride(from: 0, to: bars.count, by: perRow).map {
+                Array(bars[$0..<min($0 + perRow, bars.count)])
+            }
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowBars in
+                    let rowStart = rowIndex * perRow
+                    let rowHasCurrent = currentBar.map {
+                        $0 >= rowStart && $0 < rowStart + rowBars.count
+                    } ?? false
+                    // Equatable 行：平滑时钟 30fps 推进时只有当前行重绘，
+                    // 其余行不重画 Canvas，防发热。
+                    QupuTabRowView(
+                        rowBars: rowBars, rowStart: rowStart, perRow: perRow,
+                        width: proxy.size.width,
+                        currentBar: rowHasCurrent ? currentBar : nil,
+                        cursorFraction: rowHasCurrent ? cursorFraction : 0,
+                        beatsBefore: rowStart > 0 ? bars[rowStart - 1].beats : nil,
+                        onTapChord: onTapChord)
+                        .equatable()
+                        .id("qupu-row-\(rowStart)")
+                }
+            }
+        }
+        .frame(height: CGFloat((bars.count + perRow - 1) / perRow)
+               * (Self.rowHeight + Self.rowSpacing) + 8)
+    }
+}
+
+/// 一行六线谱（Canvas 自绘）。Equatable：输入不变不重绘。
+struct QupuTabRowView: View, Equatable {
+    let rowBars: [QupuTabBar]
+    let rowStart: Int
+    let perRow: Int
+    let width: CGFloat
+    let currentBar: Int?
+    let cursorFraction: Double
+    let beatsBefore: Int?
     var onTapChord: (String) -> Void = { _ in }
     @Environment(\.colorScheme) private var colorScheme
     private var ink: Color { colorScheme == .dark ? .white : .black }
 
-    var body: some View {
-        GeometryReader { proxy in
-            let perRow = 2
-            let rows = stride(from: 0, to: bars.count, by: perRow).map {
-                Array(bars[$0..<min($0 + perRow, bars.count)])
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, rowBars in
-                    rowView(rowBars, rowStart: rowIndex * perRow, perRow: perRow,
-                            width: proxy.size.width)
-                        .id("qupu-row-\(rowIndex * perRow)")
-                }
-            }
-        }
-        .frame(height: CGFloat((bars.count + 1) / 2) * 228 + 20)
+    static func == (lhs: QupuTabRowView, rhs: QupuTabRowView) -> Bool {
+        lhs.rowBars == rhs.rowBars && lhs.rowStart == rhs.rowStart
+            && lhs.perRow == rhs.perRow && lhs.width == rhs.width
+            && lhs.currentBar == rhs.currentBar
+            && lhs.cursorFraction == rhs.cursorFraction
+            && lhs.beatsBefore == rhs.beatsBefore
     }
 
-    private func rowView(_ rowBars: [QupuTabBar], rowStart: Int, perRow: Int,
-                         width: CGFloat) -> some View {
+    var body: some View {
         let barWidth = width / CGFloat(perRow)
         return ZStack(alignment: .topLeading) {
             Canvas { context, size in
@@ -263,7 +299,7 @@ struct QupuTabScoreView: View {
                 Spacer(minLength: 0)
             }
         }
-        .frame(width: width, height: 218)
+        .frame(width: width, height: QupuTabScoreView.rowHeight)
         .qupuScoreSurface()
     }
 
@@ -273,8 +309,8 @@ struct QupuTabScoreView: View {
         let stringGap: CGFloat = 11
         let staffBottom = staffTop + stringGap * 5
         let beamY = staffBottom + 26
-        let jianpuY = beamY + 30
-        let lyricY = jianpuY + 26
+        let jianpuY = beamY + 32
+        let lyricY = jianpuY + 27
         let lineColor = ink.opacity(0.75)
         let accent = Color(red: 0.92, green: 0.36, blue: 0.36)
 
@@ -284,13 +320,19 @@ struct QupuTabScoreView: View {
             let isCurrent = currentBar == barIndex
 
             if isCurrent {
-                context.fill(Path(CGRect(x: x0 + 2, y: 4, width: barWidth - 4, height: 210)),
-                             with: .color(Color(red: 0.45, green: 0.08, blue: 0.08).opacity(0.55)))
+                // 158 轻量指示：淡底纹+左侧强调竖条+红色游标，
+                // 不要实心大色块盖指法图/谱线（用户不要一块一块）。
+                context.fill(Path(CGRect(x: x0 + 2, y: 4, width: barWidth - 4,
+                                         height: QupuTabScoreView.rowHeight - 8)),
+                             with: .color(Theme.accent.opacity(0.10)))
+                context.fill(Path(CGRect(x: x0 + 2, y: 4, width: 3,
+                                         height: QupuTabScoreView.rowHeight - 8)),
+                             with: .color(Theme.accent.opacity(0.85)))
             }
             // 段落标签
             if let section = bar.section {
                 context.draw(Text(section).font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(ink.opacity(0.55)),
+                    .foregroundColor(isCurrent ? Theme.accent : ink.opacity(0.55)),
                              at: CGPoint(x: x0 + 8, y: 12), anchor: .leading)
             }
             // 和弦名（红）+ 指法小图
@@ -314,7 +356,7 @@ struct QupuTabScoreView: View {
             context.stroke(staff, with: .color(lineColor), lineWidth: 1)
 
             // 拍号（行首或拍号变化时）
-            let previousBeats = barIndex > 0 ? bars[barIndex - 1].beats : nil
+            let previousBeats = offset > 0 ? rowBars[offset - 1].beats : beatsBefore
             if offset == 0 || previousBeats != bar.beats {
                 context.draw(Text("\(bar.beats)").font(.system(size: 17, weight: .bold, design: .serif))
                     .foregroundColor(ink.opacity(0.8)),
@@ -376,7 +418,7 @@ struct QupuTabScoreView: View {
                             ? "\(fret)/\(note.slideTo!)" : "\(fret)"
                         let w = CGFloat(label.count) * 8 + 4
                         context.fill(Path(CGRect(x: x - w / 2, y: y - 8, width: w, height: 16)),
-                                     with: .color((colorScheme == .dark ? Color.black : Color.white).opacity(0.55)))
+                                     with: .color((colorScheme == .dark ? Color.black : Color.white).opacity(0.38)))
                         context.draw(Text(label).font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundColor(ink), at: CGPoint(x: x, y: y))
                         if note.technique == .slide {

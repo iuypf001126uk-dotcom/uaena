@@ -74,6 +74,9 @@ struct MainWindow: View {
 #endif
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
+    /// 158 谱页沉浸：iPad 谱页打开时收起底部栏（宽屏 LandscapeChromeBar /
+    /// 紧凑迷你栏+底栏），只留谱页自己的底部控制区，返回恢复。
+    @ObservedObject private var qupuChrome = QupuChromeState.shared
     @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .xiangsheng: ActionRouter(), .qupu: ActionRouter(), .together: ActionRouter(), .library: ActionRouter()]
     @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .xiangsheng: TabVisibility(), .qupu: TabVisibility(), .together: TabVisibility(), .library: TabVisibility()]
     @Environment(\.colorScheme) private var colorScheme
@@ -514,13 +517,17 @@ struct MainWindow: View {
         .zIndex(2)
     }
 
+    @ViewBuilder
     private func wideBottomBar(bottomInset: CGFloat) -> some View {
+        if qupuChrome.isDetailActive {
+            EmptyView()
+        } else {
         #if os(iOS)
         let namespace = compactPlayerNamespace
         #else
         let namespace: Namespace.ID? = nil
         #endif
-        return LandscapeChromeBar(
+        LandscapeChromeBar(
             current: activeShortcut,
             transitionNamespace: namespace,
             usesAdaptivePlayer: true,
@@ -529,6 +536,7 @@ struct MainWindow: View {
             maxWidth: WindowLayout.landscapeBarMaxWidth,
             onSelect: selectLandscapeShortcut
         )
+        }
     }
 
     /// Kept structurally stable across wide ↔ compact width transitions so all three
@@ -671,7 +679,7 @@ struct MainWindow: View {
             path.wrappedValue.removeLast()
         })
         .safeAreaInset(edge: .bottom, spacing: compactWindowLayout ? Theme.Layout.FloatingChrome.extraPadding : 0) {
-            if compactWindowLayout {
+            if compactWindowLayout && !qupuChrome.isDetailActive {
                 Color.clear.frame(height: compactBottomChromeHeight)
             }
         }
@@ -689,7 +697,11 @@ struct MainWindow: View {
         #endif
     }
 
+    @ViewBuilder
     private var compactBottomChrome: some View {
+        if qupuChrome.isDetailActive {
+            EmptyView()
+        } else {
         VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
             #if os(iOS)
             IOSMiniPlayerBar(presentation: .legacyOverlay, transitionNamespace: compactPlayerNamespace)
@@ -714,6 +726,7 @@ struct MainWindow: View {
             Color.clear
                 .contentShape(Rectangle())
                 .accessibilityHidden(true)
+        }
         }
     }
 
