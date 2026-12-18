@@ -219,6 +219,17 @@ final class ProviderCredentialDefaults {
         return status == errSecSuccess
         #endif
     }
+    /// 164: 扫码导入直写钥匙串后，进程内读缓存必须失效，
+    /// 否则导入前读过的键（多为 nil）会一直返回旧值，账号看似没登录。
+    func invalidateCache() {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
+        attemptedReads.removeAll()
+        cachedCredentials.removeAll()
+        #if os(macOS)
+        localFallbackStore = Self.loadLocalFallback(from: localFallbackURL)
+        #endif
+    }
     func removeObject(forKey key: String) {
         credentialLock.lock()
         defer { credentialLock.unlock() }

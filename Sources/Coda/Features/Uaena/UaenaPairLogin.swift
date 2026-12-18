@@ -258,6 +258,11 @@ enum UaenaPairLogin {
                 if let cleaned = try? JSONSerialization.data(withJSONObject: object) {
                     result["PluginData/\(id)/storage.json"] = cleaned.base64EncodedString()
                 }
+                // 164: 插件 cookie 罐同样是登录态的一部分（网页登录等），一并导出。
+                let cookies = pluginData.appendingPathComponent("\(id)/cookies.json")
+                if let data = try? Data(contentsOf: cookies), !data.isEmpty {
+                    result["PluginData/\(id)/cookies.json"] = data.base64EncodedString()
+                }
             }
         }
         if categories.contains(.background) {
@@ -336,7 +341,11 @@ enum UaenaPairLogin {
 
     @MainActor
     static func makePayload(categories: Set<Category>) -> Payload {
-        Payload(
+        // 164: 导出前先把各平台活会话同步进已保存账号列表，避免导出旧登录态。
+        if categories.contains(.accounts) {
+            MusicAccountManager.shared.syncAllLiveSessions()
+        }
+        return Payload(
             schema: schemaVersion,
             senderDevice: deviceName,
             sentAt: Date().timeIntervalSince1970,
@@ -370,7 +379,8 @@ enum UaenaPairLogin {
     private static func isWhitelistedFile(_ path: String) -> Bool {
         if path == "search-history.json" { return true }
         let parts = path.split(separator: "/").map(String.init)
-        if parts.count == 3, parts[0] == "PluginData", parts[2] == "storage.json",
+        if parts.count == 3, parts[0] == "PluginData",
+           parts[2] == "storage.json" || parts[2] == "cookies.json",
            !parts[1].contains("..") { return true }
         if parts.count == 2, parts[0] == "UaenaBackground",
            parts[1].hasSuffix(".jpg"), !parts[1].contains("..") { return true }
@@ -397,8 +407,26 @@ enum UaenaPairLogin {
                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         let allowedServices = Set(keychainServices())
+        let accountsService = CodaIdentity.keychainService("music-accounts")
         for item in payload.keychain where allowedServices.contains(item.service) {
-            guard let data = Data(base64Encoded: item.data) else { continue }
+            guard var data = Data(base64Encoded: item.data) else { continue }
+            // 164: 已保存账号列表合并导入（发送端同 id 覆盖，本机独有保留），
+            // 并经 ProviderCredentialDefaults 写入以同步其进程内读缓存；
+            // 直写钥匙串会让缓存里的旧值（多为 nil）继续生效，账号看似没登录。
+            if item.service == accountsService {
+                if item.account == "music.savedAccounts.v1",
+                   let imported = try? JSONDecoder().decode([MusicAccount].self, from: data) {
+                    let existing = ProviderCredentialDefaults.shared.data(forKey: item.account)
+                        .flatMap { try? JSONDecoder().decode([MusicAccount].self, from: $0) } ?? []
+                    let importedIDs = Set(imported.map(\.id))
+                    let merged = existing.filter { !importedIDs.contains($0.id) } + imported
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.sortedKeys]
+                    if let encoded = try? encoder.encode(merged) { data = encoded }
+                }
+                ProviderCredentialDefaults.shared.set(data, forKey: item.account)
+                continue
+            }
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: item.service,
@@ -703,15 +731,25 @@ private struct UaenaPairReceiveView: View {
                 device: payload.senderDevice, direction: "received",
                 categories: payload.categories,
                 date: Date().timeIntervalSince1970))
-            // 逐平台核实登录状态，不假装全部成功。
+            // 164: 先刷新已保存账号列表（163 根因：内存里还是导入前的旧列表），
+            // 再重启插件并等其注册完成，恢复各平台会话后逐平台核实，不假装全部成功。
+            MusicAccountManager.shared.reloadSavedAccounts()
             for plugin in PluginManager.shared.plugins {
-                PluginManager.shared.restart(plugin.manifest.id)
+                await PluginManager.shared.restart(plugin.manifest.id)?.value
             }
+            MusicAccountManager.shared.restoreInactiveSessions()
             await AccountStore.shared.bootstrap()
+            await AggregateMode.shared.refresh(force: true)
             var lines: [String] = []
             for provider in MusicProvider.allCases {
-                let loggedIn = AccountStore.shared.isLoggedIn(on: provider)
-                lines.append("\(provider.name)：\(loggedIn ? "登录状态有效" : "未登录或已失效，需重新登录")")
+                let saved = MusicAccountManager.shared.accounts.contains { $0.provider == provider }
+                let live = MusicAccountManager.shared.liveUserID(of: provider) != nil
+                    || AccountStore.shared.isLoggedIn(on: provider)
+                let state = live ? "登录状态有效"
+                    : saved ? "账号已导入但会话失效，需重新登录"
+                    : "未导入到账号，未登录"
+                lines.append("\(provider.name)：\(state)")
+                RunLog.info(.account, "扫码导入后 \(provider.name)：\(state)")
             }
             lines.append("其余数据已导入；如个别设置未即时生效，重启 App 后查看。")
             resultLines = lines

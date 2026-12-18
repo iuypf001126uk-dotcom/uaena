@@ -64,6 +64,22 @@ final class MusicAccountManager: ObservableObject {
         let uid = account.provider.platform.activeUserID
         return "\(account.provider.rawValue):\(uid)"
     }
+    /// 164: 扫码导入后从钥匙串重新载入已保存账号列表。
+    /// accounts 只在 init 读一次，不刷新则导入的账号永远进不了内存，
+    /// 插件重启恢复会话时也找不到（163 四家未登录根因）。
+    func reloadSavedAccounts() {
+        ProviderCredentialDefaults.shared.invalidateCache()
+        if let data = ProviderCredentialDefaults.shared.data(forKey: key),
+           let saved = try? JSONDecoder().decode([MusicAccount].self, from: data) {
+            accounts = saved
+        }
+        RunLog.info(.account, "已保存账号列表已重新载入（\(accounts.count) 个）")
+    }
+    /// 164: 发送前把各平台当前活会话同步进已保存列表，保证导出的是最新登录态。
+    func syncAllLiveSessions() {
+        try? rememberCurrent()
+        for provider in MusicProvider.allCases { syncLiveSession(of: provider) }
+    }
     func rememberCurrent() throws {
         let account = AccountStore.shared
         guard let id = currentID, let profile = account.profile else { return }

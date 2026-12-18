@@ -500,9 +500,10 @@ final class PluginManager: ObservableObject {
         refreshLyricProviders()
     }
 
-    func restart(_ id: String) {
+    @discardableResult
+    func restart(_ id: String) -> Task<Void, Never>? {
         stop(id)
-        start(id)
+        return start(id)
     }
 
     private func registered(_ source: String, _ registration: PluginSourceRegistration, plugin id: String) {

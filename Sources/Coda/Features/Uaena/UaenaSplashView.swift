@@ -73,6 +73,13 @@ struct UaenaSplashOverlay: ViewModifier {
 
 struct UaenaSplashView: View {
     let onFinish: () -> Void
+    private var isPad: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
     @State private var appeared = false
     @State private var customImage: Image?
     /// 本次启动实际显示的主题：随机在出现时抽定，一起默认先亮红后黑金。
@@ -110,11 +117,15 @@ struct UaenaSplashView: View {
             } else if stage == .redStick {
                 // 亮红段（网易云式）：亮红底、中间只放白色 Logo 本身、无图标框。
                 Color(red: 0.902, green: 0, blue: 0.149).ignoresSafeArea()
+                // 164: iPad 启动主线程忙，入场动画常被拖住，红色段 1.4 秒内
+                // Logo 还没淡入就切走了（录屏实证整段纯红无图标）。iPad 上
+                // Logo 直接完整显示不走淡入，尺寸也放大；手机保持原动画。
                 Image("UaenaLogoWhite").resizable().scaledToFit()
-                    .frame(width: 168, height: 168)
-                    .shadow(color: .white.opacity(appeared ? 0.35 : 0), radius: appeared ? 26 : 4)
-                    .opacity(appeared ? 1 : 0)
-                    .scaleEffect(appeared ? 1 : 0.9)
+                    .frame(width: isPad ? 240 : 168, height: isPad ? 240 : 168)
+                    .shadow(color: .white.opacity(isPad || appeared ? 0.35 : 0),
+                            radius: isPad || appeared ? 26 : 4)
+                    .opacity(isPad || appeared ? 1 : 0)
+                    .scaleEffect(isPad || appeared ? 1 : 0.9)
                     .offset(y: -30)
                 bottomBar(left: "Uaena Music · \(Self.dailyLine)", light: true)
             } else {

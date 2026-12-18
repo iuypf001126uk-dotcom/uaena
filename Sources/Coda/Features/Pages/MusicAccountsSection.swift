@@ -521,10 +521,10 @@ struct PlatformLoginPanel: View {
                     } label: {
                         VStack(spacing: 4) {
                             PlatformMark(provider: item, size: 22)
-                            Text(Self.shortName(item)).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1)
+                            Text(Self.shortName(item)).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75).fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(selected ? Theme.accent : .secondary)
-                        .frame(width: 56)
+                        .frame(minWidth: 64)
                         .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(selected ? Theme.accent.opacity(0.12) : .clear))
@@ -542,10 +542,10 @@ struct PlatformLoginPanel: View {
                             Image(systemName: "qrcode.viewfinder")
                                 .font(.system(size: 20))
                                 .frame(height: 22)
-                            Text("本地扫码登录").font(.caption2.weight(pairLoginSelected ? .semibold : .regular)).lineLimit(1)
+                            Text("本地扫码登录").font(.caption2.weight(pairLoginSelected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75).fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(pairLoginSelected ? Theme.accent : .secondary)
-                        .frame(width: 76)
+                        .frame(minWidth: 92)
                         .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(pairLoginSelected ? Theme.accent.opacity(0.12) : .clear))
