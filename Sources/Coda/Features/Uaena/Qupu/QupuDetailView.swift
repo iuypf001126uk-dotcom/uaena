@@ -53,7 +53,11 @@ struct QupuDetailView: View {
     /// 全部版本的 49 小节重新生成多遍，主线程被打满（160 日志
     /// 05:58–06:00 CPU 86%–95%、主线程最高 94%）。
     @State private var cachedVersions: [QupuScoreVersion] = []
+    /// 162 iPad 专属：工具区默认折叠，谱面做主体（手机不走此分支）。
+    @State private var showPadTools = false
     private var isLandscape: Bool { viewport.width > viewport.height && viewport.height > 0 }
+    /// 162 只修 iPad：宽幅 iPad（横/竖屏）走紧凑头部；分屏窄宽与手机走原布局不变。
+    private var isPadLayout: Bool { isPad && viewport.width >= 700 }
     private var compactHeight: Bool { viewport.height > 0 && viewport.height < 520 }
     private var contentMaxWidth: CGFloat { isPad ? (isLandscape ? 1180 : 980) : .infinity }
     private var tabRowHeight: CGFloat { compactHeight ? 196 : (isLandscape ? 222 : 240) }
@@ -202,11 +206,15 @@ struct QupuDetailView: View {
             currentChordHeader
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    header
-                    infoRow
-                    versionRow
-                    rangeBar
-                    toolChips
+                    if isPadLayout {
+                        padHeader
+                    } else {
+                        header
+                        infoRow
+                        versionRow
+                        rangeBar
+                        toolChips
+                    }
                     if let score {
                         content(score)
                         if let source = entry.source, !source.isEmpty {
@@ -284,6 +292,7 @@ struct QupuDetailView: View {
         }
         }
         .navigationTitle(entry.title)
+        .navigationBarTitleDisplayMode(isPadLayout ? .inline : .automatic)
         .task {
             store.markRecent(entry)
             if instrument == .piano { kind = .function }
@@ -401,6 +410,194 @@ struct QupuDetailView: View {
     }
 
     // MARK: - 头部信息（参考图：调/拍速/可弹% + 右上谱种下拉）
+
+
+    // MARK: - 162 iPad 专属紧凑头部（手机不走此分支，布局不变）
+    // 根因：161 头部六段（歌手/信息/版本/音域/乐器工具/对齐）全宽竖排在
+    // 谱面前，iPad 宽屏下乐器胶囊 expand 均分整宽异常巨大，歌手居中全宽
+    // 与导航大标题分离，谱面被压到下方窄条。iPad 改为：标题歌手相邻一行、
+    // 信息一行流式小标签、乐器紧凑分段、其余工具默认折叠，谱面紧随其后。
+
+    private func padInfoPill(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .compatGlass(interactive: false, in: Capsule(),
+                         extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+    }
+
+    private var padHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title)
+                        .font(.title2.weight(.bold))
+                        .lineLimit(1)
+                    Text(entry.artist)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                kindMenu
+            }
+            QupuFlowLayout(spacing: 6, lineSpacing: 6) {
+                padInfoPill("\(displayKey ?? "-")调 · \(capoHint > 0 ? "夹\(capoHint)品" : "不夹")")
+                // 种子无拍速时显式「—」，不再只剩「拍速」二字看似数值丢失。
+                padInfoPill(tempo.map { "拍速 \($0)" } ?? "拍速 —")
+                padInfoPill("可弹 \(difficulty.playablePercent)%")
+                padInfoPill("拍号 \(score?.timeSignature ?? entry.timeSignature ?? "4/4")")
+                padInfoPill("原唱调 \(originalKey ?? "-")")
+                padInfoPill("\(displayKey ?? "-")调演唱推荐音域 \(vocalRange)")
+                if let version = selectedVersion, !version.note.isEmpty {
+                    padInfoPill(version.note)
+                }
+            }
+            HStack(alignment: .center, spacing: 8) {
+                // 乐器紧凑分段：固定宽，四个完整可见，不再均分整屏。
+                HStack(spacing: 4) {
+                    ForEach(QupuInstrument.allCases) { item in
+                        Button {
+                            instrument = item
+                            if item == .piano { kind = .function }
+                            if item == .sing { kind = .chord }
+                            if item == .guitar || item == .ukulele { kind = .tab }
+                        } label: {
+                            Text(item.title)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .frame(width: 68)
+                                .padding(.vertical, 7)
+                                .foregroundStyle(instrument == item ? Color.white : Color.primary)
+                                .background { if instrument == item { Capsule().fill(Theme.accent) } }
+                                .compatGlass(interactive: true, in: Capsule(),
+                                             extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                chip(showPadTools ? "收起工具" : "工具", selected: showPadTools) {
+                    showPadTools.toggle()
+                }
+                Spacer(minLength: 8)
+                padVersionControls
+            }
+            if showPadTools {
+                HStack(spacing: 7) {
+                    chip("转调-", selected: false) { transpose = max(-11, transpose - 1) }
+                    Text(transpose == 0 ? "原调" : "\(transpose > 0 ? "+" : "")\(transpose)")
+                        .font(.caption.monospacedDigit())
+                        .frame(minWidth: 34)
+                    chip("转调+", selected: false) { transpose = min(11, transpose + 1) }
+                    chip("字号-", selected: false) { fontSize = max(13, fontSize - 1) }
+                    chip("字号+", selected: false) { fontSize = min(24, fontSize + 1) }
+                    chip("修改曲", selected: false) { showEditor = true }
+                    chip(autoScroll ? "停滚动" : "自动滚动", selected: autoScroll) {
+                        scrollBar = currentBarIndex ?? 0
+                        autoScroll.toggle()
+                    }
+                    Spacer(minLength: 0)
+                }
+                if autoScroll {
+                    HStack(spacing: 8) {
+                        Text("滚动速度").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $scrollSpeed, in: 0.3...2.5)
+                    }
+                }
+                calibrationRow
+            }
+        }
+        .aboveHorizontalScroller()
+        .alert("Uaena 扒谱版改名", isPresented: $showTranscribeRename) {
+            TextField("Uaena 扒谱版", text: $transcribeRenameText)
+            Button("保存") {
+                store.setTranscribedCustomName(songID: entry.id,
+                                               name: transcribeRenameText)
+            }
+            Button("恢复默认") {
+                store.setTranscribedCustomName(songID: entry.id, name: nil)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("改名只改显示的名字，本地保存，不影响谱数据与缓存；远程更新不会冲掉自定义名。")
+        }
+    }
+
+    /// iPad 头部右侧：谱版本选择 + 让 Uaena 扒谱入口/状态（与手机版同功能）。
+    @ViewBuilder
+    private var padVersionControls: some View {
+        let all = versions
+        let transcribed = all.first(where: { $0.kind == .transcribed })
+        HStack(spacing: 8) {
+            if all.count > 1 {
+                Menu {
+                    ForEach(all) { version in
+                        Button {
+                            selectedVersionID = version.id
+                            store.chooseVersion(songID: entry.id, versionID: version.id)
+                        } label: {
+                            Label(version.title,
+                                  systemImage: selectedVersion?.id == version.id
+                                      ? "checkmark" : "music.note.list")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("谱版本 · \(selectedVersion?.title ?? "选择版本")")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .compatGlass(interactive: true, in: Capsule(),
+                                 extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            if transcribed != nil {
+                Label("已缓存 · 离线可看", systemImage: "checkmark.seal")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Button {
+                    transcribeRenameText = store.transcribedCustomNames[entry.id] ?? ""
+                    showTranscribeRename = true
+                } label: {
+                    Label("改名", systemImage: "pencil")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .compatGlass(interactive: true, in: Capsule(),
+                                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            } else if store.hasRequestedTranscribe(songID: entry.id) {
+                Label("已请求 Uaena 扒谱，扒好会缓存到这首歌里", systemImage: "clock")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Button {
+                    showRequestSheet = true
+                } label: {
+                    Label("让 Uaena 扒谱", systemImage: "hand.raised")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .compatGlass(interactive: true, in: Capsule(),
+                                     extraFaceOpacity: GlassSurfaceStyle.chromeExtraFaceOpacity)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
 
     private var header: some View {
         // 158 去重：歌名已在导航栏标题，页内只留歌手一行，不再挤爆。
