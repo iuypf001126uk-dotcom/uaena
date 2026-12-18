@@ -48,7 +48,7 @@ struct UaenaQupuView: View {
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 150)
-            .frame(maxWidth: isPad ? 980 : .infinity)
+            .frame(maxWidth: isPad ? 1180 : .infinity) // 163: iPad 横屏与详情页同宽，不再窄一截
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("曲谱")

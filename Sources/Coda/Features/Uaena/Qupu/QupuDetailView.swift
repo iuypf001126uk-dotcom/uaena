@@ -13,6 +13,7 @@ struct QupuDetailView: View {
 
     @EnvironmentObject private var player: PlayerService
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismissPage
     @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
     @ObservedObject private var store = QupuStore.shared
     @StateObject private var metronome = QupuMetronome()
@@ -204,10 +205,21 @@ struct QupuDetailView: View {
         ScrollViewReader { proxy in
           VStack(spacing: 0) {
             currentChordHeader
+            // 163: iPad 头部固定在谱面滚动区上方，不随谱面滚走
+            // （录屏实证：跟随滚动后标题/信息/乐器/工具全不见）。
+            if isPadLayout {
+                padHeader
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: contentMaxWidth)
+                    .frame(maxWidth: .infinity)
+                    .background { chromeBackground }
+                    .overlay(alignment: .bottom) { Divider().opacity(0.4) }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if isPadLayout {
-                        padHeader
+                        EmptyView()
                     } else {
                         header
                         infoRow
@@ -293,6 +305,30 @@ struct QupuDetailView: View {
         }
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(isPadLayout ? .inline : .automatic)
+        // 163: iPad 返回不好点（录屏实证：系统返回小且贴左上角，
+        // 点按还触发左侧账号栏）。iPad 改大热区自定义返回
+        // 64x44，手机保持系统返回与原排版不动。
+        .navigationBarBackButtonHidden(isPadLayout)
+        .toolbar {
+            if isPadLayout {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        dismissPage()
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: "chevron.left")
+                                .font(.body.weight(.semibold))
+                            Text("返回").font(.body)
+                        }
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 64, height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
+                }
+            }
+        }
         .task {
             store.markRecent(entry)
             if instrument == .piano { kind = .function }
