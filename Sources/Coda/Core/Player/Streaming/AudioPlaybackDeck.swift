@@ -108,7 +108,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
         get { outputVolume }
         set {
             outputVolume = newValue
-            if isReady { player?.volume = newValue }
+            player?.volume = newValue
         }
     }
 

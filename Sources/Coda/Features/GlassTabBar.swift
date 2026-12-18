@@ -250,6 +250,7 @@ struct IOSMiniPlayerBar: View {
     }
 
     @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var prefs = BottomBarPreferences.shared
     let presentation: Presentation
     /// Marks the bar as the Now Playing zoom source (bars that draw their own glass).
     var transitionNamespace: Namespace.ID? = nil
@@ -285,6 +286,7 @@ struct IOSMiniPlayerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(nowPlayingAccessibilityLabel)
             .accessibilityHint("打开正在播放")
+            .accessibilityIdentifier("iosMiniPlayerOpenButton")
 
             if !presentation.isInline {
                 PlayerTransportButton(icon: "backward.fill", label: "上一首", size: controlIconSize,
@@ -331,21 +333,24 @@ struct IOSMiniPlayerBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.miniCover, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(player.currentTrack?.name ?? String(localized: "未在播放"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(ink ?? .primary)
-                    .lineLimit(1)
-
-                // The compact inline accessory has room for the title only.
-                if !presentation.isInline {
-                    Text(player.currentTrack?.artistNames ?? "Coda")
-                        .font(.caption)
-                        .foregroundStyle(ink.map { $0.opacity(0.6) } ?? .secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // 168：实时歌词独立叶子（180ms 时钟在叶子内，不重 diff 玻璃栏）；
+            // inline 定版只显标题，154 轻阴影与玻璃参数不变，字保持清晰。
+            BottomBarLiveTrackLabels(
+                title: player.currentTrack?.name ?? String(localized: "未在播放"),
+                fallbackSubtitle: player.currentTrack?.artistNames ?? "Coda",
+                showsSubtitleWhenNoLyric: !presentation.isInline,
+                liveLyricsEnabled: prefs.enhancedFeaturesEnabled && prefs.appleMusicBarLiveLyricsEnabled && player.hasCurrentTrack,
+                marqueeEnabled: prefs.titleMarqueeEnabled && !prefs.lowPowerMode && player.hasCurrentTrack && !player.showNowPlaying,
+                marqueePrefix: "mini",
+                trackID: player.currentTrack?.id ?? 0,
+                lyrics: player.lyrics,
+                spacing: 1,
+                titleFont: .subheadline.weight(.semibold),
+                subtitleFont: .caption,
+                titleColor: ink ?? .primary,
+                fallbackSubtitleColor: ink.map { $0.opacity(0.6) } ?? .secondary,
+                lyricColor: Theme.accent
+            )
             // 154 可读性：迷你栏歌名/歌手轻阴影。
             .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
         }

@@ -58,6 +58,7 @@ let package = Package(
                 // BeatNet, precompiled with `xcrun coremlcompiler compile` from
                 // MeloX's BeatNetBDA.mlpackage (CC BY 4.0, ThirdPartyNotices/BeatNet.md).
                 .copy("Core/Player/AutoMix/BeatNet"),
+                .copy("Core/Recognition/AudioFingerprint"),
                 .copy("Features/Player/FoliaStageBundle"),
                 // Five preset platform plugins (same packages as Uaena Music
                 // 0.6.20), installed on first launch by PluginManager.

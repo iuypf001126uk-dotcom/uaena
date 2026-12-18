@@ -26,6 +26,7 @@
 | [sodahub-org/sodam](https://github.com/sodahub-org/sodam) | `a378433` | 见上游 NOTICE | `Features/Home/QishuiModeIcons` 图标 | [Qishui-API.md](Qishui-API.md) |
 | [lucide-icons/lucide](https://github.com/lucide-icons/lucide) | — | ISC | 播放器、歌词、收藏等按钮图标 | [Lucide.md](Lucide.md) |
 | [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major) | v0.8.4 | AGPL-3.0 | `Sources/Coda/Features/Player/FoliaStageBundle/`（离线内嵌 19 套动态歌词舞台与 6 套背景渲染器） | [Folia.md](Folia.md) |
+| [mytv-android/myMusic](https://github.com/mytv-android/myMusic)（经 `91vrvd/Coda` v1.4.0 参考移植） | — | AGPL-3.0 | `Core/Player/AggregateFeedMixer.swift`、`Core/Player/AggregateRoamingService.swift`、`Features/Studio/AggregateRoamingSheet.swift`（聚合漫游 2.0 多通道混播） | [myMusic.md](myMusic.md) |
 
 插件系统沿用了 [chthollyphile/folia-major](https://github.com/chthollyphile/folia-major)（AGPL-3.0）Folium 2 音源模组的能力 id、成员名与数据形状（`Core/Plugins`、`PluginSDK`）。
 

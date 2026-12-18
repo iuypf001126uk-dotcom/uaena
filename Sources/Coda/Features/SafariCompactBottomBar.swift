@@ -1,4 +1,142 @@
+import Combine
 import SwiftUI
+
+/// 168：底栏设置切片——只订阅底栏用到的键，SettingsManager 其他写入
+/// （EQ/音源等）不触发底栏 SwiftUI 重 diff。上游另有 safari 滚动收缩/
+/// 搜索页签两键，本地收起走自有 MergeBottomBar/BottomBarScrollWatcher 定版，
+/// 不引用，避免无谓缺键。
+@MainActor
+final class BottomBarPreferences: ObservableObject {
+    static let shared = BottomBarPreferences()
+
+    @Published private(set) var enhancedFeaturesEnabled: Bool
+    @Published private(set) var appleMusicBarLiveLyricsEnabled: Bool
+    @Published private(set) var titleMarqueeEnabled: Bool
+    @Published private(set) var lowPowerMode: Bool
+
+    private var cancellables: Set<AnyCancellable> = []
+
+    private init() {
+        let s = SettingsManager.shared
+        self.enhancedFeaturesEnabled = s.enhancedFeaturesEnabled
+        self.appleMusicBarLiveLyricsEnabled = s.appleMusicBarLiveLyricsEnabled
+        self.titleMarqueeEnabled = s.titleMarqueeEnabled
+        self.lowPowerMode = s.lowPowerMode
+
+        s.$enhancedFeaturesEnabled.removeDuplicates().sink { [weak self] in self?.enhancedFeaturesEnabled = $0 }.store(in: &cancellables)
+        s.$appleMusicBarLiveLyricsEnabled.removeDuplicates().sink { [weak self] in self?.appleMusicBarLiveLyricsEnabled = $0 }.store(in: &cancellables)
+        s.$titleMarqueeEnabled.removeDuplicates().sink { [weak self] in self?.titleMarqueeEnabled = $0 }.store(in: &cancellables)
+        s.$lowPowerMode.removeDuplicates().sink { [weak self] in self?.lowPowerMode = $0 }.store(in: &cancellables)
+    }
+}
+
+/// 168：底栏实时歌词独立叶子视图。LyricsCursor 观察与 180ms 时钟都只在
+/// 本叶子内，歌词行推进不重 diff 周围玻璃胶囊/按钮/几何；180ms 时钟兜底
+/// 刷新当前行（游标推进仍靠 PlayerService 时钟同步）。
+/// `showsSubtitleWhenNoLyric == false` 时只显标题行（本地 inline 迷你栏定版，
+/// 实时歌词也不撑高）；为 true 时副行显实时歌词，无歌词回退歌手/专辑。
+struct BottomBarLiveTrackLabels: View {
+    let title: String
+    let fallbackSubtitle: String
+    let showsSubtitleWhenNoLyric: Bool
+    let liveLyricsEnabled: Bool
+    let marqueeEnabled: Bool
+    let marqueePrefix: String
+    let trackID: Int
+    let lyrics: ParsedLyrics?
+    var spacing: CGFloat = 1.5
+    var titleFont: Font = .subheadline.weight(.semibold)
+    var subtitleFont: Font = .caption
+    var titleColor: Color = .primary
+    var fallbackSubtitleColor: Color = .secondary
+    var lyricColor: Color = Theme.accent
+    var showsSearchBadge: Bool = false
+
+    @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
+    @State private var lyricTick: UInt = 0
+
+    static func resolvedLiveLyric(enabled: Bool, lyrics: ParsedLyrics?, activeIndex: Int?) -> String? {
+        // activeIndex 索引的是 synchronizedLines（timeline ?? lines），
+        // 不能直接索引 lines，timeline 存在时行数/顺序可能不同。
+        guard enabled,
+              let lines = lyrics?.synchronizedLines,
+              !lines.isEmpty,
+              let idx = activeIndex,
+              lines.indices.contains(idx) else {
+            return nil
+        }
+        let text = lines[idx].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    var body: some View {
+        _ = lyricTick
+        let liveLyric = Self.resolvedLiveLyric(
+            enabled: liveLyricsEnabled,
+            lyrics: lyrics,
+            activeIndex: lyricsCursor.activeIndex
+        )
+        let showsSecondary = showsSubtitleWhenNoLyric
+        let subtitleText = liveLyric ?? fallbackSubtitle
+        let subtitleColor = liveLyric != nil ? lyricColor : fallbackSubtitleColor
+        let effectiveSubtitleFont = liveLyric != nil ? subtitleFont.weight(.medium) : subtitleFont
+
+        Group {
+            if marqueeEnabled {
+                SyncedMarqueePair(
+                    resetKey: "\(marqueePrefix):\(trackID):\(title):\(subtitleText):\(showsSecondary)",
+                    spacing: spacing,
+                    alignment: .leading,
+                    showsSecondary: showsSecondary,
+                    pauseDuration: liveLyric != nil ? 0.9 : 1.6,
+                    speed: liveLyric != nil ? 34 : 28
+                ) {
+                    titleRow
+                } secondary: {
+                    Text(subtitleText)
+                        .font(effectiveSubtitleFont)
+                        .foregroundStyle(subtitleColor)
+                        .lineLimit(1)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: spacing) {
+                    titleRow
+                    if showsSecondary {
+                        Text(subtitleText)
+                            .font(effectiveSubtitleFont)
+                            .foregroundStyle(subtitleColor)
+                            .lineLimit(1)
+                            .animation(.easeInOut(duration: 0.16), value: liveLyric)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: liveLyricsEnabled) {
+            guard liveLyricsEnabled else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                if Task.isCancelled { break }
+                lyricTick &+= 1
+            }
+        }
+    }
+
+    private var titleRow: some View {
+        HStack(spacing: 4) {
+            if showsSearchBadge {
+                Image(systemName: "safari.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            Text(title)
+                .font(titleFont)
+                .foregroundStyle(titleColor)
+                .lineLimit(1)
+        }
+    }
+}
+
 #if os(iOS)
 import UIKit
 
@@ -16,6 +154,7 @@ struct SafariCompactBottomBar: View {
 
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var prefs = BottomBarPreferences.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
 
@@ -165,28 +304,25 @@ struct SafariCompactBottomBar: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 1.5) {
-                HStack(spacing: 4) {
-                    if selectedTab == .search {
-                        Image(systemName: "safari.fill")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    CapsuleMarqueeText(
-                        text: player.currentTrack?.name ?? "未在播放",
-                        font: .subheadline.weight(.semibold),
-                        color: .primary,
-                        enabled: player.isPlaying && !settings.lowPowerMode && !player.showNowPlaying && scenePhase == .active
-                    )
-                }
-                CapsuleMarqueeText(
-                    text: subtitleText,
-                    font: .caption2,
-                    color: .secondary,
-                    enabled: player.isPlaying && !settings.lowPowerMode && !player.showNowPlaying && scenePhase == .active
-                )
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // 168：实时歌词叶子（180ms 时钟在叶子内）；跑马灯保留本地门控
+            // （播放中/非省电/未开播放页/前台），玻璃与胶囊高度定版不变。
+            BottomBarLiveTrackLabels(
+                title: player.currentTrack?.name ?? "未在播放",
+                fallbackSubtitle: subtitleText,
+                showsSubtitleWhenNoLyric: true,
+                liveLyricsEnabled: prefs.enhancedFeaturesEnabled && prefs.appleMusicBarLiveLyricsEnabled && player.hasCurrentTrack,
+                marqueeEnabled: prefs.titleMarqueeEnabled && player.isPlaying && !prefs.lowPowerMode && !player.showNowPlaying && scenePhase == .active,
+                marqueePrefix: "safari",
+                trackID: player.currentTrack?.id ?? 0,
+                lyrics: player.lyrics,
+                spacing: 1.5,
+                titleFont: .subheadline.weight(.semibold),
+                subtitleFont: .caption2,
+                titleColor: .primary,
+                fallbackSubtitleColor: .secondary,
+                lyricColor: Theme.accent,
+                showsSearchBadge: selectedTab == .search
+            )
 
             Button {
                 triggerLightHaptic()
@@ -530,68 +666,4 @@ final class BottomBarScrollWatcher: ObservableObject {
     }
 }
 
-/// Lightweight scrolling marquee label for long track titles/artists inside the
-/// compact capsule, inspired by CodaTweak's `CodaMarqueeLabel`. Automatically stays
-/// static when text fits or when Low Power Mode is active.
-private struct CapsuleMarqueeText: View {
-    let text: String
-    let font: Font
-    let color: Color
-    let enabled: Bool
-
-    @State private var containerWidth: CGFloat = 0
-    @State private var textWidth: CGFloat = 0
-    @State private var offsetX: CGFloat = 0
-    @State private var animID = UUID()
-
-    private var overflow: CGFloat {
-        max(0, textWidth - containerWidth)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            Text(text)
-                .font(font)
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(
-                    GeometryReader { textGeo in
-                        Color.clear
-                            .onAppear { textWidth = textGeo.size.width }
-                            .onChange(of: textGeo.size.width) { textWidth = $0 }
-                    }
-                )
-                .offset(x: offsetX)
-                .frame(maxHeight: .infinity, alignment: .leading)
-                .onAppear { containerWidth = geo.size.width }
-                .onChange(of: geo.size.width) { containerWidth = $0 }
-        }
-        .frame(height: 18)
-        .clipped()
-        .id(animID)
-        .task(id: "\(text)|\(enabled)|\(Int(overflow))") {
-            offsetX = 0
-            guard enabled, overflow > 6 else { return }
-            let travel = overflow + 10
-            let duration = max(2.2, Double(travel) / 28.0)
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                if Task.isCancelled { break }
-                withAnimation(.linear(duration: duration)) {
-                    offsetX = -travel
-                }
-                try? await Task.sleep(nanoseconds: UInt64((duration + 1.2) * 1_000_000_000))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.45)) {
-                    offsetX = 0
-                }
-                try? await Task.sleep(nanoseconds: 600_000_000)
-            }
-        }
-        .onChange(of: text) { _ in
-            offsetX = 0
-        }
-    }
-}
 #endif

@@ -388,6 +388,15 @@ private struct GeneralSettingsPage: View {
             Section("极简交互与推荐布局") {
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     toggle("Safari 风格极简胶囊底栏", detail: "竖屏底栏收成小胶囊：左推荐、右音乐库，中间上划进探索，左右滑切歌；双指长按任意处打开快捷面板", isOn: $settings.safariCompactBottomBar)
+                    if settings.iosBottomBarStyle == .appleMusicCollapsible || settings.iosBottomBarStyle == .safariCompact {
+                        toggle("底栏随页面滚动自动收缩", detail: settings.iosBottomBarStyle == .safariCompact ? "向下浏览页面时 Safari 极简胶囊平滑收窄贴底，向上轻滑或点按即展开恢复" : "向下浏览页面时底栏丝滑收缩为单行悬浮胶囊，向上轻滑或点按即展开恢复", isOn: $settings.safariBarScrollCollapseEnabled)
+                        if settings.iosBottomBarStyle == .appleMusicCollapsible {
+                            if #unavailable(iOS 26.0) {
+                                toggle("底栏显示独立「搜索」标签", detail: "默认关闭仅显示「推荐 / 探索」避免重复；开启后底栏胶囊内恢复三标签", isOn: $settings.appleMusicBarShowSearchTab)
+                            }
+                        }
+                    }
+                    toggle("底栏播控实时显示同步歌词", detail: "默认关闭；开启后在底栏迷你播放条中实时显示当前同步歌词", isOn: $settings.appleMusicBarLiveLyricsEnabled)
                     toggle("底栏二合一", detail: "静止时听歌栏与导航栏两栏；上下滑动时听歌栏滑进导航栏合成为一个状态栏，保持 5 秒后展开回两栏；听歌栏左右滑切歌", isOn: $settings.mergeBottomBar)
                     toggle("灵动岛长按悬浮播控与歌词", detail: "长按屏幕顶部灵动岛区域，展开悬浮窗支持切歌、进度条与实时歌词", isOn: $settings.dynamicIslandPullDownEnabled)
                 }
@@ -408,7 +417,9 @@ private struct GeneralSettingsPage: View {
                         ToastCenter.shared.show("已恢复专属精选推荐默认排序")
                     }
                 }
-                toggle("点喜欢默认收藏到歌曲所属平台歌单", detail: "点击红心直接收藏或取消收藏到该歌曲所属平台的「我喜欢的音乐」（网易云→网易云、QQ→QQ 等），长按仍可选择任意歌单", isOn: $settings.directLikeToTrackPlatform)
+                toggle("隐藏首页推荐歌单与电台", detail: "默认关闭；开启后首页隐藏推荐歌单和电台横栏，仅保留核心歌曲推荐与专属卡片", isOn: $settings.hideHomePlaylistsAndRadios)
+                toggle("点喜欢默认收藏到歌曲所属平台歌单", detail: "点击红心直接收藏到该歌曲所属平台（未登录平台将自动跳过并匹配到已登录平台），长按可选择任意歌单", isOn: $settings.directLikeToTrackPlatform)
+                toggle("点喜欢同步收藏到所有已登录平台", detail: "默认关闭；开启后每次点击红心会在后台自动尝试同步收藏到其他已登录的音乐平台（未登录平台静默跳过）", isOn: $settings.syncLikeToAllSignedInPlatforms)
                 toggle("Folia 沉浸式动态歌词舞台（原版 19 套特效 + 6 套背景）", detail: "完整离线内置开源 Folia 19 套舞台与 6 套背景，无黑框全屏融合播放，支持常规底栏与全屏沉浸自动淡隐（默认关闭更省电）", isOn: $settings.foliaKineticLyricsEnabled)
                 if settings.foliaKineticLyricsEnabled {
                     Picker("默认动态歌词舞台", selection: $settings.foliaStageModeRaw) {
@@ -429,14 +440,57 @@ private struct GeneralSettingsPage: View {
                 }
                 toggle("连接 CarPlay 时提醒开启动态歌词", detail: "接入 Apple CarPlay 时在手机端弹出快捷提示，一键开启全屏 Folia 动态歌词（车机屏遵循苹果规范显示标准 CarPlay 界面与同步歌词）", isOn: $settings.carPlayDynamicLyricsPromptEnabled)
             }
+            Section("播放页视觉、切歌过渡与进度条") {
+                Picker("切歌封面过渡", selection: $settings.coverTransitionStyle) {
+                    ForEach(CoverTransitionStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                if settings.coverTransitionStyle == .ripple {
+                    Text("切歌时采用 Metal 水波纹扩散圆环过渡，新封面随水波纹一圈圈涟漪切入（省电模式自动跳过）。")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                } else if settings.coverTransitionStyle == .ripple2 {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("波纹强度：\(Int(settings.ripple2Strength))")
+                            .font(Theme.Typography.caption)
+                        Slider(value: $settings.ripple2Strength, in: 5...60, step: 1)
+                        Text("波纹密度：\(Int(settings.ripple2Density))")
+                            .font(Theme.Typography.caption)
+                        Slider(value: $settings.ripple2Density, in: 5...45, step: 1)
+                        Text("扩散时长：\(String(format: "%.1fs", settings.ripple2Duration))")
+                            .font(Theme.Typography.caption)
+                        Slider(value: $settings.ripple2Duration, in: 0.6...4.0, step: 0.1)
+                        Text("边缘柔化：\(Int(settings.ripple2Softness))")
+                            .font(Theme.Typography.caption)
+                        Slider(value: $settings.ripple2Softness, in: 20...240, step: 5)
+                        Button("恢复水波纹默认参数") {
+                            settings.ripple2Strength = 25
+                            settings.ripple2Density = 20
+                            settings.ripple2Duration = 2.0
+                            settings.ripple2Softness = 100
+                        }
+                        .font(Theme.Typography.caption)
+                    }
+                }
+                Picker("高潮区间进度条样式", selection: $settings.chorusHighlightStyle) {
+                    ForEach(ChorusHighlightStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                toggle("AI 本地分轨悬浮伴奏按钮", detail: "默认关闭；开启 AI 本地分轨后，在播放页显示可拖动的「伴奏」悬浮按钮", isOn: $settings.aiStemsFloatingButtonEnabled)
+            }
             Section {
-                Picker("歌词播放页自动全屏时间", selection: $settings.lyricsAutoFullscreenSeconds) {
-                    ForEach(SettingsManager.lyricsAutoFullscreenOptions, id: \.self) { sec in
-                        Text(SettingsManager.lyricsAutoFullscreenLabel(sec)).tag(sec)
+                toggle("锁定歌词页底部播控栏（上滑不隐藏）", detail: "默认关闭；开启后无论上下滑动歌词还是静置等待，底部进度条和播放控制栏都始终固定显示", isOn: $settings.lockPortraitLyricsControls)
+                if !settings.lockPortraitLyricsControls {
+                    Picker("歌词播放页自动全屏时间", selection: $settings.lyricsAutoFullscreenSeconds) {
+                        ForEach(SettingsManager.lyricsAutoFullscreenOptions, id: \.self) { sec in
+                            Text(SettingsManager.lyricsAutoFullscreenLabel(sec)).tag(sec)
+                        }
                     }
                 }
                 toggle("播放页常亮", detail: "停留在播放页时屏幕不会自动锁定", isOn: $settings.keepNowPlayingAwake)
-                toggle("允许与其他应用智能切换播放", detail: "兼容锁屏与灵动岛，播放其他应用声音后自动切换并恢复", isOn: $settings.mixWithOtherApps)
+                toggle("允许与其他应用智能切换播放", detail: "兼容锁屏与灵动岛；发微信/QQ 语音时绝不抢占麦克风，发完语音自动无缝恢复音乐", isOn: $settings.mixWithOtherApps)
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     toggle("摇一摇切换横竖屏", detail: "开启系统竖排方向锁定时也可切换", isOn: $settings.shakeToRotate)
                 }

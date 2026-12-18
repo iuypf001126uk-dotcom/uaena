@@ -407,7 +407,11 @@ struct MusicAccountsPresenter: ViewModifier {
                 if let item = presentation.pendingRemoval {
                     Button("移除账号", role: .destructive) {
                         Task {
-                            do { try await manager.remove(item) } catch { presentation.errorMessage = error.localizedDescription }
+                            do {
+                                try await manager.remove(item)
+                                // 168：退出后清该平台痕迹（待播/访客/音源资格），见 LogoutCleanup。
+                                await LogoutCleanup.afterAccountRemoved(provider: item.provider, userID: item.userID)
+                            } catch { presentation.errorMessage = error.localizedDescription }
                             presentation.pendingRemoval = nil
                         }
                     }

@@ -18,6 +18,7 @@ final class NowPlayingManager {
     private var info: [String: Any] = [:]
 
     private var baseTrackKey: String?
+    private var representedTrack: Track?
     private var baseTrackTitle: String = ""
     private var baseTrackArtist: String = ""
     private var baseTrackAlbum: String = ""
@@ -374,6 +375,13 @@ final class NowPlayingManager {
         let safeElapsed = elapsed.isFinite && elapsed >= 0 ? min(elapsed, safeDuration) : 0
         let trackKey = "\(track.provider.rawValue):\(track.id):\(track.name)"
         let sameTrack = (baseTrackKey == trackKey)
+        // Non-lock-screen part of upstream v1.4.0: artwork must also refresh
+        // when the same track's cover URL changes or no artwork is published.
+        let artworkChanged = !sameTrack
+            || representedTrack?.album.picUrl != track.album.picUrl
+            || info[MPMediaItemPropertyArtwork] == nil
+        let previousInfo = info
+        representedTrack = track
         baseTrackKey = trackKey
         baseTrackTitle = track.name
         baseTrackArtist = track.artistNames.isEmpty ? "Coda" : track.artistNames
@@ -412,7 +420,7 @@ final class NowPlayingManager {
             nextInfo[MPNowPlayingInfoPropertyPlaybackQueueIndex] = idx
             nextInfo[MPNowPlayingInfoPropertyPlaybackQueueCount] = count
         }
-        if sameTrack, let existingArt = info[MPMediaItemPropertyArtwork] {
+        if !artworkChanged, let existingArt = previousInfo[MPMediaItemPropertyArtwork] {
             nextInfo[MPMediaItemPropertyArtwork] = existingArt
         } else {
             #if os(iOS)
@@ -432,23 +440,25 @@ final class NowPlayingManager {
         refreshLikeState()
 
         #if os(iOS)
-        if sameTrack, baseArtworkImage != nil, appliedArtworkTrackKey == trackKey {
+        if !artworkChanged, baseArtworkImage != nil, appliedArtworkTrackKey == trackKey {
             updateLockScreenCoverLyricsIfNeeded(context: liveCtx, isPlaying: isPlaying)
             return
         }
         #else
-        if sameTrack, info[MPMediaItemPropertyArtwork] != nil {
+        if !artworkChanged, info[MPMediaItemPropertyArtwork] != nil {
             return
         }
         #endif
 
         artworkTask?.cancel()
-        guard let url = track.album.picUrl?.resizedImageURL(1024) else { return }
+        guard let picUrl = track.album.picUrl, let url = picUrl.resizedImageURL(1024) else { return }
         let expectedTrackKey = trackKey
+        let expectedPicUrl = picUrl
         artworkTask = Task { [weak self] in
             var appliedOnce = false
             let apply: ImageCache.CachedImageHandler = { [weak self] image in
-                guard let self, !Task.isCancelled, self.baseTrackKey == expectedTrackKey else { return }
+                guard let self, !Task.isCancelled, self.baseTrackKey == expectedTrackKey,
+                      self.representedTrack?.album.picUrl == expectedPicUrl else { return }
                 // Set MPMediaItemArtwork exactly ONCE per song so Dynamic Island never flickers.
                 if appliedOnce { return }
                 appliedOnce = true
@@ -776,6 +786,7 @@ final class NowPlayingManager {
         renderedArtworkLyricKey = nil
         #endif
         baseTrackKey = nil
+        representedTrack = nil
         baseTrackTitle = ""
         baseTrackArtist = ""
         baseTrackAlbum = ""

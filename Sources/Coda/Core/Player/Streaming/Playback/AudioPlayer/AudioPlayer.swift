@@ -193,11 +193,7 @@ open class AudioPlayer {
     /// An `AVAudioUnitTimePitch` that controls independent playback rate and residual pitch shift.
     private let rateNode: AVAudioUnitTimePitch = {
         let node = AVAudioUnitTimePitch()
-        #if os(iOS)
-        node.overlap = 24.0
-        #else
-        node.overlap = 32.0
-        #endif
+        node.configureStudioPitchQuality()
         return node
     }()
 
@@ -860,11 +856,7 @@ open class AudioPlayer {
             head = varispeed
         }
         if let timePitch {
-            #if os(iOS)
-            timePitch.overlap = 24.0
-            #else
-            timePitch.overlap = 32.0
-            #endif
+            timePitch.configureStudioPitchQuality()
             timePitch.bypass = false
             engine.connect(head, to: timePitch, format: format)
             head = timePitch

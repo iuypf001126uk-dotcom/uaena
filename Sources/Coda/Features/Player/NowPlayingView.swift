@@ -91,6 +91,13 @@ struct NowPlayingView: View {
     @State private var dismissedAutoDrivingForConnection = false
     @State private var showLastSimilarSheet = false
     @ObservedObject private var fullScreenStage = FoliaStageFullScreenController.shared
+    // 168：水波纹封面过渡（默认关，coverTransitionStyle=.normal 时永不触发；
+    // 温控 serious/critical、系统/应用低电、减少动态时自动停）。
+    @State private var displayedArtworkImage: PlatformImage?
+    @State private var displayedArtworkSourceKey: String?
+    @State private var displayedArtworkTrackID: Int?
+    @State private var activeRippleTransition: RippleCoverTransition?
+    @State private var ripplePendingCover: RipplePendingCover?
 
     private var isDrivingModeActive: Bool {
         manualDrivingMode || (settings.autoDrivingModeOnBluetooth && bluetooth.isRouteBluetoothOrCar && !dismissedAutoDrivingForConnection)
@@ -233,6 +240,37 @@ struct NowPlayingView: View {
         #if os(iOS)
         .task(id: currentArtworkURL) {
             await loadArtwork()
+        }
+        // 168：水波纹开启时预热 Metal 管线，首次切歌零卡顿；默认关不预热。
+        .task(id: settings.coverTransitionStyle) {
+            guard settings.enhancedFeaturesEnabled, settings.coverTransitionStyle != .normal,
+                  !settings.lowPowerMode,
+                  ProcessInfo.processInfo.thermalState != .serious,
+                  ProcessInfo.processInfo.thermalState != .critical else { return }
+            _ = await RippleCoverTransitionRenderer.prepared()
+        }
+        // 168：水波纹生命周期——旧封面垫底，revealDuration 时提交新封面，
+        // 覆盖层跑满 rippleDuration 后清除，快速切歌的待播封面再接续。
+        .task(id: activeRippleTransition?.id) {
+            guard let transition = activeRippleTransition else { return }
+            try? await Task.sleep(nanoseconds: UInt64(transition.tuning.revealDuration * 1_000_000_000))
+            guard !Task.isCancelled, activeRippleTransition?.id == transition.id else { return }
+            if player.currentTrack?.id == transition.toTrackID {
+                displayedArtworkImage = transition.toImage
+                displayedArtworkSourceKey = transition.sourceKey
+                displayedArtworkTrackID = transition.toTrackID
+            }
+            let remaining = transition.tuning.rippleDuration - transition.tuning.revealDuration
+            if remaining > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                guard !Task.isCancelled, activeRippleTransition?.id == transition.id else { return }
+            }
+            activeRippleTransition = nil
+            if let pending = ripplePendingCover {
+                ripplePendingCover = nil
+                guard player.currentTrack?.id == pending.trackID else { return }
+                await adoptRippleArtwork(pending.image, sourceKey: pending.sourceKey, trackID: pending.trackID)
+            }
         }
         .task(id: player.currentTrack?.id) {
             await player.loadCurrentLyricsIfNeeded()
@@ -416,22 +454,86 @@ struct NowPlayingView: View {
 
     private func loadArtwork() async {
         loadedArtworkColors = .fallback
-        guard let urlString = player.currentTrack?.album.picUrl,
+        guard let track = player.currentTrack,
+              let urlString = track.album.picUrl,
               let url = currentArtworkURL else {
             loadedArtwork = CachedImageState()
+            displayedArtworkImage = nil
+            displayedArtworkSourceKey = nil
+            displayedArtworkTrackID = nil
             return
         }
+        let trackID = track.id
         loadedArtwork = CachedImageState(url: url)
         let image = await ImageCache.shared.image(for: url) { preview in
-            applyArtwork(preview, for: url, cacheKey: urlString)
+            applyArtwork(preview, for: url, cacheKey: urlString, trackID: trackID, triggerRipple: false)
         }
-        if let image { applyArtwork(image, for: url, cacheKey: urlString) }
+        if let image {
+            applyArtwork(image, for: url, cacheKey: urlString, trackID: trackID, triggerRipple: true)
+        }
     }
 
-    private func applyArtwork(_ image: PlatformImage, for url: URL, cacheKey: String) {
+    private func applyArtwork(
+        _ image: PlatformImage,
+        for url: URL,
+        cacheKey: String,
+        trackID: Int,
+        triggerRipple: Bool
+    ) {
         guard !Task.isCancelled, currentArtworkURL == url else { return }
         loadedArtwork.finish(image, for: url)
         loadedArtworkColors = ArtworkPalette.extract(from: image, cacheKey: cacheKey)
+        if !triggerRipple {
+            // 预览图只在无封面时垫底，绝不盖掉待水波纹过渡的旧封面。
+            if displayedArtworkImage == nil {
+                displayedArtworkImage = image
+                displayedArtworkSourceKey = cacheKey
+                displayedArtworkTrackID = trackID
+            }
+            return
+        }
+        Task { @MainActor in
+            await adoptRippleArtwork(image, sourceKey: cacheKey, trackID: trackID)
+        }
+    }
+
+    private func adoptRippleArtwork(_ image: PlatformImage, sourceKey: String?, trackID: Int) async {
+        // 168 三种样式：.normal（默认关）/ .ripple / .ripple2（自定义参数）；
+        // 温控 serious/critical、系统低电、应用省电、增强关时自动停并直显新封面。
+        let thermal = ProcessInfo.processInfo.thermalState
+        guard settings.enhancedFeaturesEnabled,
+              settings.coverTransitionStyle != .normal,
+              !settings.lowPowerMode,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              thermal != .serious, thermal != .critical else {
+            displayedArtworkImage = image
+            displayedArtworkSourceKey = sourceKey
+            displayedArtworkTrackID = trackID
+            return
+        }
+        let rendererAvailable = await RippleCoverTransitionRenderer.prepared().isAvailable
+        guard !Task.isCancelled else { return }
+        guard !reducePlayerMotion,
+              let current = displayedArtworkImage,
+              current !== image,
+              displayedArtworkSourceKey != sourceKey || displayedArtworkTrackID != trackID,
+              rendererAvailable else {
+            displayedArtworkImage = image
+            displayedArtworkSourceKey = sourceKey
+            displayedArtworkTrackID = trackID
+            return
+        }
+        if activeRippleTransition != nil {
+            ripplePendingCover = RipplePendingCover(image: image, sourceKey: sourceKey, trackID: trackID)
+            return
+        }
+        activeRippleTransition = RippleCoverTransition(
+            fromImage: current,
+            toImage: image,
+            sourceKey: sourceKey,
+            toTrackID: trackID,
+            tuning: RippleCoverTransitionTuning.fromSettings(settings)
+        )
     }
     #endif
 
@@ -805,7 +907,12 @@ struct NowPlayingView: View {
             let pausedInset = expanded && !player.isPlaying ? frame.width * (1 - 0.74) / 2 : 0
             let displayedFrame = frame.insetBy(dx: pausedInset, dy: pausedInset)
             let motionReady = motionCover.isReady(for: player.currentTrack)
-            NowPlayingPortraitArtwork(image: artworkImage, isArtworkPage: expanded, isPlaying: player.isPlaying)
+            NowPlayingPortraitArtwork(
+                image: displayedArtworkImage ?? artworkImage,
+                isArtworkPage: expanded,
+                isPlaying: player.isPlaying,
+                rippleTransition: activeRippleTransition
+            )
                 .frame(width: displayedFrame.width, height: displayedFrame.height)
                 .position(x: displayedFrame.midX, y: displayedFrame.midY)
                 .animation(PortraitPageMotion.artwork(reduced: reducePlayerMotion), value: expanded)
@@ -1516,11 +1623,16 @@ struct NowPlayingView: View {
                         .font(.system(size: 48, weight: .light))
                         .foregroundStyle(.white.opacity(0.3))
                 )
-            if let artworkImage {
-                Image(platformImage: artworkImage)
+            if let shownImage = displayedArtworkImage ?? artworkImage {
+                Image(platformImage: shownImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .transition(.opacity)
+            }
+            if let ripple = activeRippleTransition {
+                RippleCoverTransitionView(transition: ripple)
+                    .frame(width: size, height: size)
+                    .allowsHitTesting(false)
             }
             #if os(macOS)
             if motionCoverEnabled, let cover = motionCover.cover {
@@ -1537,7 +1649,7 @@ struct NowPlayingView: View {
         }
         .modifier(PlayerArtworkFrame(size: size, style: .detail, cornerRadius: cornerRadius))
         .shadow(color: .black.opacity(0.45), radius: 36, y: 18)
-        .animation(.easeIn(duration: 0.25), value: artworkImage != nil)
+        .animation(.easeIn(duration: 0.25), value: (displayedArtworkImage ?? artworkImage) != nil)
         .scaleEffect(player.isPlaying ? 1 : 0.95)
         .animation(AppAnimation.bouncy, value: player.isPlaying)
     }
@@ -1688,6 +1800,7 @@ private struct ActiveKaraokeLyricText: View {
 private struct NowPlayingTrackInfoRow: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
+    @EnvironmentObject private var settings: SettingsManager
     @Environment(\.playlistPanelSelected) private var playlistPanelSelected
     @State private var showAddToPlaylist = false
     let onOpenDestination: (Destination) -> Void
@@ -1748,24 +1861,79 @@ private struct NowPlayingTrackInfoRow: View {
         }
     }
 
+    @ViewBuilder
     private func metadata(
         alignment: HorizontalAlignment,
         textAlignment: TextAlignment
     ) -> some View {
-        VStack(alignment: alignment, spacing: usesPortraitHeaderSizing ? 2 : Theme.Spacing.tight) {
-            HStack(spacing: 6) {
-                Text(player.currentTrack?.name ?? "")
-                    .font(titleFont)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+        let spacing = usesPortraitHeaderSizing ? 2 : Theme.Spacing.tight
+        Group {
+            // 168：播放页标题/歌手同步跑马灯（120Hz 策略在 MarqueeText 内）。
+            if settings.titleMarqueeEnabled && !settings.lowPowerMode, let track = player.currentTrack {
+                SyncedMarqueePair(
+                    resetKey: "\(track.provider.rawValue):\(track.id):\(track.name)",
+                    spacing: spacing,
+                    alignment: alignment,
+                    showsSecondary: true,
+                    pauseDuration: 1.6,
+                    speed: 32
+                ) {
+                    Text(track.name)
+                        .font(titleFont)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                } secondary: {
+                    NowPlayingTrackDestinationLinks(
+                        track: track,
+                        font: subtitleFont,
+                        color: .white.opacity(0.62),
+                        onOpenDestination: onOpenDestination
+                    )
+                }
+            } else {
+                VStack(alignment: alignment, spacing: spacing) {
+                    HStack(spacing: 6) {
+                        Text(player.currentTrack?.name ?? "")
+                            .font(titleFont)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    if let track = player.currentTrack {
+                        NowPlayingTrackDestinationLinks(
+                            track: track,
+                            font: subtitleFont,
+                            color: .white.opacity(0.62),
+                            onOpenDestination: onOpenDestination
+                        )
+                    }
+                }
             }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
             if let track = player.currentTrack {
-                NowPlayingTrackDestinationLinks(
-                    track: track,
-                    font: subtitleFont,
-                    color: .white.opacity(0.62),
-                    onOpenDestination: onOpenDestination
-                )
+                Button {
+                    copyTextToPasteboard(track.name)
+                    ToastCenter.shared.show("已复制歌名：《\(track.name)》")
+                } label: {
+                    Label("复制歌名", systemImage: "doc.on.doc")
+                }
+                if !track.artistNames.isEmpty {
+                    Button {
+                        copyTextToPasteboard("\(track.name) - \(track.artistNames)")
+                        ToastCenter.shared.show("已复制「\(track.name) - \(track.artistNames)」")
+                    } label: {
+                        Label("复制歌名与歌手", systemImage: "music.note")
+                    }
+                }
+                if !track.album.name.isEmpty {
+                    Button {
+                        copyTextToPasteboard(track.album.name)
+                        ToastCenter.shared.show("已复制专辑名：《\(track.album.name)》")
+                    } label: {
+                        Label("复制专辑名", systemImage: "square.stack")
+                    }
+                }
             }
         }
         .multilineTextAlignment(textAlignment)

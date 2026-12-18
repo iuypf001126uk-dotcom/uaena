@@ -35,6 +35,7 @@ actor LocalStemSeparationEngine {
         case invalidAudioFile
         case incompatibleModelIO(String)
         case inferenceFailed(String)
+        case thermalThrottled
 
         var errorDescription: String? {
             switch self {
@@ -46,6 +47,8 @@ actor LocalStemSeparationEngine {
                 return "当前 CoreML 模型输入输出格式不兼容：\(detail)"
             case .inferenceFailed(let detail):
                 return "本地 AI 分轨处理失败：\(detail)"
+            case .thermalThrottled:
+                return "设备温度过高，已中止本地分轨，请冷却后重试"
             }
         }
     }
@@ -128,8 +131,8 @@ actor LocalStemSeparationEngine {
         var stemsR = Array(repeating: [Float](repeating: 0, count: totalSamples), count: 4)
         var weightSum = [Float](repeating: 0, count: totalSamples)
 
-        // Smooth cosine-tapered overlap-add window to prevent chunk boundary seams.
-        let overlap = max(segmentSamples / 4, 22_050)
+        // Smooth cosine-tapered overlap-add window (Linwf2004 optimization: 1/8 overlap for faster ANE/GPU runs).
+        let overlap = max(segmentSamples / 8, 11_025)
         let strideLen = max(segmentSamples - overlap, segmentSamples / 2)
         let window = makeOverlapWindow(length: segmentSamples, fade: overlap / 2)
 
@@ -146,6 +149,11 @@ actor LocalStemSeparationEngine {
 
         for (chunkIdx, start) in chunkStarts.enumerated() {
             try Task.checkCancellation()
+            // Thermal guard: bail out between chunks rather than cooking the
+            // device through a whole song; partial buffers are discarded.
+            if ProcessInfo.processInfo.thermalState == .critical {
+                throw SeparationError.thermalThrottled
+            }
             let progress = 0.12 + 0.78 * (Double(chunkIdx) / Double(totalChunks))
             onProgress(progress, "正在 AI 分轨（\(chunkIdx + 1)/\(totalChunks) 段）…")
 
@@ -253,8 +261,8 @@ actor LocalStemSeparationEngine {
     private func loadOrReuseModel(id: String, url: URL) throws -> MLModel {
         if loadedModelID == id, let loadedModel { return loadedModel }
         let config = MLModelConfiguration()
-        // GPU + CPU offers the best accuracy & memory balance for HTDemucs on Apple Silicon & iOS.
-        config.computeUnits = .cpuAndGPU
+        // All compute units (ANE + GPU + CPU) for fastest local HTDemucs inference.
+        config.computeUnits = .all
         let model = try MLModel(contentsOf: url, configuration: config)
         loadedModel = model
         loadedModelID = id

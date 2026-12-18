@@ -533,16 +533,17 @@ struct LiquidGlassTabBarOverlay: PlatformViewRepresentable {
         #if os(iOS)
         view.contentScaleFactor = UIScreen.main.scale
         view.autoResizeDrawable = true
-        // 153：温度 serious+ 底栏 Metal 封顶 60fps（常态最高 120）。
-        view.preferredFramesPerSecond = PerformanceMonitor.shared.thermalTier >= 1
-            ? 60 : max(60, min(120, UIScreen.main.maximumFramesPerSecond))
+        // 168：120Hz 策略接玻璃底栏；153 温控封顶保留（serious+ 不超过 60）。
+        view.preferredFramesPerSecond = min(
+            DisplayRefreshPolicy.currentCadence(for: .interactive).preferredFPS,
+            PerformanceMonitor.shared.thermalTier >= 1 ? 60 : 120)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.layer.isOpaque = false
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
         #else
-        view.preferredFramesPerSecond = max(60, min(120, NSScreen.main?.maximumFramesPerSecond ?? 60))
+        view.preferredFramesPerSecond = DisplayRefreshPolicy.currentCadence(for: .interactive).preferredFPS
         view.wantsLayer = true
         view.layer?.isOpaque = false
         view.layer?.backgroundColor = CGColor.clear
@@ -555,8 +556,9 @@ struct LiquidGlassTabBarOverlay: PlatformViewRepresentable {
 
     private func updateMetalView(_ view: MTKView, coordinator: LiquidGlassTabBarRenderer) {
         #if os(iOS)
-        let capped = PerformanceMonitor.shared.thermalTier >= 1
-            ? 60 : max(60, min(120, UIScreen.main.maximumFramesPerSecond))
+        let capped = min(
+            DisplayRefreshPolicy.currentCadence(for: .interactive).preferredFPS,
+            PerformanceMonitor.shared.thermalTier >= 1 ? 60 : 120)
         if view.preferredFramesPerSecond != capped {
             view.preferredFramesPerSecond = capped
         }

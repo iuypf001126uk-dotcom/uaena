@@ -286,9 +286,11 @@ final class KaraokeLineView: NSView {
     private func startDisplayLink() {
         guard displayLink == nil else { return }
         let link = displayLink(target: linkTarget, selector: #selector(MacKaraokeLineLinkTarget.step(_:)))
-        // The link alone sets the cadence: a second timer check here dropped
-        // every callback that arrived a fraction early, halving the rate.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        // 168：120Hz 策略（ProMotion 凉爽常电跟到 120，低电/发热自动降档）。
+        link.preferredFrameRateRange = DisplayRefreshPolicy.currentCadence(
+            for: .interactive,
+            windowScreenMaxFPS: window?.screen?.maximumFramesPerSecond
+        ).frameRateRange
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -362,9 +364,13 @@ final class KaraokeLineView: UIView {
 
     private func applyThermalFrameRate() {
         guard let displayLink else { return }
+        // 168：常态走 120Hz 策略；本地温控档位 serious+ 仍封顶 30fps（153 定版不放松）。
         displayLink.preferredFrameRateRange = PerformanceMonitor.shared.thermalTier >= 1
             ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            : DisplayRefreshPolicy.currentCadence(
+                for: .interactive,
+                windowScreenMaxFPS: window?.screen.maximumFramesPerSecond
+            ).frameRateRange
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -440,11 +446,13 @@ final class KaraokeLineView: UIView {
               UIApplication.shared.applicationState != .background else { return }
         linkTarget.view = self
         let link = CADisplayLink(target: linkTarget, selector: #selector(KaraokeLineLinkTarget.step(_:)))
-        // The link alone sets the cadence: a second timer check here dropped
-        // every callback that arrived a fraction early, halving the rate.
+        // 168：120Hz 策略接逐字歌词；温控档位 serious+ 封顶 30fps。
         link.preferredFrameRateRange = PerformanceMonitor.shared.thermalTier >= 1
             ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            : DisplayRefreshPolicy.currentCadence(
+                for: .interactive,
+                windowScreenMaxFPS: window?.screen.maximumFramesPerSecond
+            ).frameRateRange
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

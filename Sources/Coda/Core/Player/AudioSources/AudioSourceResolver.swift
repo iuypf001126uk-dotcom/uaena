@@ -295,6 +295,11 @@ actor AudioSourceFailureMemory {
     func removeAll() {
         misses.removeAll()
     }
+
+    /// 168 退出清理：只忘掉一个音源的失败结论，其他平台不受影响。
+    func remove(source: AudioSourceID) {
+        misses = misses.filter { $0.key.source != source }
+    }
 }
 
 /// Answers that arrive in any order, judged by the tier they serve: the first

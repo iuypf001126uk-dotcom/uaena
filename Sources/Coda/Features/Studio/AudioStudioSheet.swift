@@ -634,13 +634,22 @@ struct AudioStudioSheet: View {
                     }
 
                     HStack(spacing: 8) {
-                        quickPill("原调 0") {
+                        quickPill("原调 0", highlighted: studio.tuning.semitones == 0 && abs(studio.tuning.cents) < 0.5) {
                             studio.tuning.semitones = 0
                             studio.tuning.cents = 0
                         }
-                        quickPill("降 2 键") { studio.tuning.semitones = -2 }
-                        quickPill("升 2 键") { studio.tuning.semitones = 2 }
-                        quickPill("432 Hz (-32¢)") { studio.tuning.cents = -32 }
+                        quickPill("降 2 键", highlighted: studio.tuning.semitones == -2 && abs(studio.tuning.cents) < 0.5) {
+                            studio.tuning.cents = 0
+                            studio.tuning.semitones = -2
+                        }
+                        quickPill("升 2 键", highlighted: studio.tuning.semitones == 2 && abs(studio.tuning.cents) < 0.5) {
+                            studio.tuning.cents = 0
+                            studio.tuning.semitones = 2
+                        }
+                        quickPill("432 Hz (-32¢)", highlighted: studio.tuning.semitones == 0 && abs(studio.tuning.cents + 32) < 0.5) {
+                            studio.tuning.semitones = 0
+                            studio.tuning.cents = -32
+                        }
                     }
                 }
             }
@@ -958,7 +967,7 @@ struct AudioStudioSheet: View {
                                 }
                             } else {
                                 HStack {
-                                    Text("尚未启用或下载本地 AI 模型，点击「模型管理」按需下载或导入 CoreML 模型。")
+                                    Text("尚未启用或下载本地 AI 模型，点击「模型管理」开启并按需下载（支持 6 连接镜像断点续传，音频不出本机）。")
                                         .font(Theme.Typography.caption)
                                         .foregroundStyle(.secondary)
                                     Spacer()
