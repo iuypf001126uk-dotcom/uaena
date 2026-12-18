@@ -454,7 +454,7 @@ private struct LoginSheet: View {
             Text(addsAccount ? "添加音乐平台账号" : "登录音乐平台")
                 .font(Theme.Typography.sectionTitle)
                 .padding(.top, Theme.Spacing.section)
-            PlatformLoginPanel(initialProvider: addingProvider ?? account.provider, addsAccount: addsAccount, session: session, showsPairLogin: true)
+            PlatformLoginPanel(initialProvider: addingProvider ?? account.provider, addsAccount: addsAccount, showsPairLogin: true, session: session)
             Button("取消") { dismiss() }
                 .buttonStyle(.plain).font(Theme.Typography.caption).foregroundStyle(.secondary)
                 .padding(.bottom, Theme.Spacing.section).disabled(session.isSaving)
