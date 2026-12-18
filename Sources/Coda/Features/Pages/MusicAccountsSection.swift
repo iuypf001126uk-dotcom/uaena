@@ -37,6 +37,8 @@ struct MusicAccountsSection: View {
     private var isReordering: Bool { reordering.target == .accounts }
     private var canMoveCards: Bool { isReordering }
     #endif
+    /// 166 账号管理可折叠，记住上次状态，默认展开。
+    @AppStorage("uaena.settings.accountsExpanded") private var accountsExpanded = true
     @State private var dragging: String?
     /// The card's index when the current drag began.
     @State private var dragStart: Int?
@@ -48,7 +50,7 @@ struct MusicAccountsSection: View {
         cardsSection
         // The actions get their own grouped block, so it has rounded corners on
         // every side instead of starting flush under the last card.
-        if !isReordering || manager.isSwitching { actionsSection }
+        if accountsExpanded && (!isReordering || manager.isSwitching) { actionsSection }
     }
 
     /// Cards fill the row's width so their edges line up with the action rows below.
@@ -62,6 +64,7 @@ struct MusicAccountsSection: View {
 
     private var cardsSection: some View {
         Section {
+            if accountsExpanded {
             // One row per card, so each card has its own menu and reorder grip.
             ForEach(AccountCardEntry.all) { entry in
                 card(entry)
@@ -80,9 +83,24 @@ struct MusicAccountsSection: View {
                 Task { await aggregate.adoptBase() }
             }
             #endif
+            }
         } header: {
             HStack {
-                Text("账号管理")
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) { accountsExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("账号管理")
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(accountsExpanded ? 0 : -90))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .textCase(nil)
+                .accessibilityLabel("账号管理")
+                .accessibilityValue(accountsExpanded ? "已展开" : "已折叠")
                 Spacer()
                 #if os(macOS)
                 Button(isReordering ? "完成" : "排序") { setReordering(!isReordering) }
