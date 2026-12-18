@@ -23,6 +23,7 @@ enum SettingsPage: Hashable {
     case uaenaBackground
     case uaenaSplash
     case uaenaDailyNotify
+    case uaenaPairLogin
     case about
     case licenses
 }
@@ -131,6 +132,7 @@ struct SettingsView: View {
             Section {
                 SettingsPageLink(page: .uaenaSplash, title: "开屏设置", systemImage: "sparkles")
                 SettingsPageLink(page: .uaenaDailyNotify, title: "每日推荐通知", systemImage: "bell.badge")
+                SettingsPageLink(page: .uaenaPairLogin, title: "扫码登录其他设备", systemImage: "qrcode.viewfinder")
                 SettingsPageLink(page: .runLog, title: "运行日志", systemImage: "list.bullet.rectangle")
                 SettingsPageLink(page: .about, title: "关于", systemImage: "info.circle")
             }
@@ -168,6 +170,7 @@ struct SettingsPageView: View {
         case .uaenaBackground: UaenaBackgroundSettingsView(pageKey: "global", pageTitle: "全局")
         case .uaenaSplash: UaenaSplashSettingsView()
         case .uaenaDailyNotify: UaenaDailyNotifySettingsView()
+        case .uaenaPairLogin: UaenaPairLoginView()
         case .about: AboutSettingsPage()
         case .licenses: OpenSourceLicensesView()
         }
