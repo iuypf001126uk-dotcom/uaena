@@ -55,10 +55,11 @@ struct LibraryAccountHeader: View {
     @ObservedObject private var aggregate = AggregateMode.shared
     @ObservedObject private var account = AccountStore.shared
     @State private var width: CGFloat = 0
-    @StateObject private var fluid = FluidAvatarEngine()
+    @State private var fluid = FluidAvatarEngine()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var headerVisible = false
+    @State private var fluidAwake = true
 
     static var height: CGFloat { 100 }
 
@@ -110,11 +111,13 @@ struct LibraryAccountHeader: View {
         let side = min(72, max(52, itemWidth - 14))
         let itemHeight = side + 25
         let areaHeight = itemHeight + 18
-        let running = headerVisible && scenePhase == .active && !reduceMotion
-        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { context in
+        let running = headerVisible && scenePhase == .active && !reduceMotion && fluidAwake
+        return TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !running)) { context in
             ZStack {
                 ForEach(Array(selectedProviders.enumerated()), id: \.element) { index, provider in
                     avatarItem(provider, side: side, itemWidth: itemWidth)
+                        .scaleEffect(x: fluid.squeeze(at: index).width,
+                                     y: fluid.squeeze(at: index).height)
                         .offset(fluid.offset(at: index))
                 }
             }
@@ -131,7 +134,7 @@ struct LibraryAccountHeader: View {
             fluid.step(now: Date(), count: count,
                        area: CGSize(width: available, height: areaHeight),
                        item: CGSize(width: itemWidth, height: itemHeight))
-            fluid.setActive(scenePhase == .active && !reduceMotion)
+            fluid.onAwakeChange = { awake in fluidAwake = awake }; fluid.setActive(scenePhase == .active && !reduceMotion)
         }
         .onDisappear {
             headerVisible = false
@@ -312,52 +315,67 @@ extension View {
     }
 }
 
-/// 166 流体头像物理引擎：头像像水里的漂浮物，受重力（手机倾斜）、
-/// 浮力、弱锚点弹簧、互相碰撞避让与边界约束，在原头像排范围内
-/// 自由流动。30fps 步进，≤5 个刚体；不可见/后台时由视图停表并
-/// 停传感器，静止时只剩缓慢漂移，不抖动。
+/// 168 自由流体头像：无锚点，头像在原范围以内完全自由流动。
+/// 重力（倾斜）驱动、互相碰撞挤压变形、碰边回弹；静止且重力
+/// 不变时停帧（TimelineView paused），后台/不可见/减动效停传感器。
+/// 引擎不发布状态，位置只由 TimelineView 时钟读取，避免整页重绘。
 @MainActor
-final class FluidAvatarEngine: ObservableObject {
-    @Published private(set) var offsets: [CGSize] = []
+final class FluidAvatarEngine {
+    var onAwakeChange: ((Bool) -> Void)?
+    private(set) var isSettled = false
+    private var positions: [CGPoint] = []
     private var velocities: [CGVector] = []
+    private var squeezes: [CGSize] = []
     private var lastStep: Date?
     private var gravity = CGVector(dx: 0, dy: 0)
-    private var seed: [Double] = []
+    private var lastGravity = CGVector(dx: 0, dy: 0)
+    private var areaSize = CGSize.zero
     #if os(iOS)
     private let motion = CMMotionManager()
     #endif
 
     func offset(at index: Int) -> CGSize {
-        offsets.indices.contains(index) ? offsets[index] : .zero
+        guard positions.indices.contains(index) else { return .zero }
+        return CGSize(width: positions[index].x - areaSize.width / 2,
+                      height: positions[index].y - areaSize.height / 2)
     }
-
+    func squeeze(at index: Int) -> CGSize {
+        squeezes.indices.contains(index) ? squeezes[index] : CGSize(width: 1, height: 1)
+    }
     func reset() {
-        // 停在当前位置（减动效时不跳回中心叠成一团），只清速度。
         velocities = velocities.map { _ in .zero }
+        squeezes = squeezes.map { _ in CGSize(width: 1, height: 1) }
         lastStep = nil
+        setSettled(true)
     }
-
-    /// 传感器只在页面可见且前台时开；关时清零重力，头像靠弹簧回稳。
+    private func setSettled(_ settled: Bool) {
+        guard isSettled != settled else { return }
+        isSettled = settled
+        onAwakeChange?(!settled)
+    }
     func setActive(_ active: Bool) {
         #if os(iOS)
         if active {
             guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
-            motion.deviceMotionUpdateInterval = 1.0 / 30
+            motion.deviceMotionUpdateInterval = 1.0 / 20
             motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
                 guard let self, let g = data?.gravity else { return }
                 self.gravity = Self.screenGravity(g)
+                if hypot(self.gravity.dx - self.lastGravity.dx,
+                         self.gravity.dy - self.lastGravity.dy) > 0.04 {
+                    self.lastGravity = self.gravity
+                    self.setSettled(false)
+                }
             }
+            setSettled(false)
         } else {
             motion.stopDeviceMotionUpdates()
-            gravity = .zero
-            lastStep = nil
+            gravity = .zero; lastStep = nil
+            setSettled(true)
         }
         #endif
     }
-
     #if os(iOS)
-    /// CoreMotion 重力（设备坐标）换算到屏幕坐标（x 右、y 下），
-    /// 横屏方向一并换算，iPad 横屏同样正确。
     private static func screenGravity(_ g: CMAcceleration) -> CGVector {
         let orientation = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -373,92 +391,109 @@ final class FluidAvatarEngine: ObservableObject {
     #endif
 
     func step(now: Date, count: Int, area: CGSize, item: CGSize) {
-        guard count > 0, area.width > 0 else { return }
-        if offsets.count != count {
-            let spacing0: CGFloat = 12
-            let rowWidth0 = item.width * CGFloat(count) + spacing0 * CGFloat(count - 1)
-            let startX0 = (area.width - rowWidth0) / 2 + item.width / 2
-            offsets = (0..<count).map {
-                CGSize(width: startX0 + CGFloat($0) * (item.width + spacing0) - area.width / 2,
-                       height: 0)
+        guard count > 0, area.width > 0, area.height > 0 else { return }
+        areaSize = area
+        if positions.count != count {
+            // 初始散布在范围内（非固定排位），随后完全自由流动。
+            positions = (0..<count).map { i in
+                let fx = count == 1 ? 0.5 : 0.14 + 0.72 * CGFloat(i) / CGFloat(count - 1)
+                let fy: CGFloat = i % 2 == 0 ? 0.38 : 0.62
+                return CGPoint(x: area.width * fx, y: area.height * fy)
             }
             velocities = Array(repeating: .zero, count: count)
-            seed = (0..<count).map { Double($0) * 1.7 + 0.6 }
+            squeezes = Array(repeating: CGSize(width: 1, height: 1), count: count)
             lastStep = now
+            setSettled(false)
             return
         }
+        if isSettled { lastStep = now; return }
         let dt = min(max(now.timeIntervalSince(lastStep ?? now), 0), 1.0 / 20)
         lastStep = now
         guard dt > 0 else { return }
-
-        // 锚点：一排均布的中心位（与旧固定排版同位），偏移相对锚点。
-        let spacing: CGFloat = 12
-        let rowWidth = item.width * CGFloat(count) + spacing * CGFloat(count - 1)
-        let startX = (area.width - rowWidth) / 2 + item.width / 2
-        let anchorY = area.height / 2
-        let t = now.timeIntervalSinceReferenceDate
-
-        var pos = (0..<count).map { i in
-            CGPoint(x: startX + CGFloat(i) * (item.width + spacing) + offsets[i].width,
-                    y: anchorY + offsets[i].height)
-        }
+        // 重力驱动（无锚点弹簧）：倾斜到哪流到哪；轻微浮力让静止时
+        // 缓慢上浮贴边后停帧，不无休止漂移耗电。
         for i in 0..<count {
             var v = velocities[i]
-            // 重力（倾斜）+ 浮力上浮 + 缓慢漂移（静止时也不死板）
-            v.dx += (gravity.dx * 300 + CGFloat(sin(t * 0.7 + seed[i])) * 14) * dt
-            v.dy += (gravity.dy * 300 - 26 + CGFloat(cos(t * 0.55 + seed[i] * 1.3)) * 10) * dt
-            // 弱弹簧回锚点：保持大致分布，不全挤到一边
-            let anchor = CGPoint(x: startX + CGFloat(i) * (item.width + spacing), y: anchorY)
-            v.dx += (anchor.x - pos[i].x) * 1.6 * dt
-            v.dy += (anchor.y - pos[i].y) * 2.2 * dt
-            // 阻尼（水里拖曳感）+ 限速
-            let damp = pow(0.12, dt)
+            v.dx += gravity.dx * 900 * dt
+            v.dy += (gravity.dy * 900 - 18) * dt
+            let damp = pow(0.25, dt) // 水中拖曳
             v.dx *= damp; v.dy *= damp
             let speed = hypot(v.dx, v.dy)
-            if speed > 240 { v.dx *= 240 / speed; v.dy *= 240 / speed }
+            if speed > 320 { v.dx *= 320 / speed; v.dy *= 320 / speed }
             velocities[i] = v
-            pos[i].x += v.dx * dt
-            pos[i].y += v.dy * dt
+            positions[i].x += v.dx * dt
+            positions[i].y += v.dy * dt
+            squeezes[i] = CGSize(width: 1 + (squeezes[i].width - 1) * 0.82,
+                                 height: 1 + (squeezes[i].height - 1) * 0.82)
         }
-        // 碰撞避让：圆近似（半径取头像半宽），推开并交换法向速度分量
-        let radius = item.width * 0.42
+        // 碰撞：推开不重叠 + 挤压变形（沿法向压扁、切向鼓起）
+        let radius = item.width * 0.40
         if count > 1 {
             for i in 0..<(count - 1) {
                 for j in (i + 1)..<count {
-                    var dx = pos[j].x - pos[i].x
-                    var dy = pos[j].y - pos[i].y
+                    var dx = positions[j].x - positions[i].x
+                    var dy = positions[j].y - positions[i].y
                     var dist = hypot(dx, dy)
                     let minDist = radius * 2
                     if dist < 0.01 { dx = 0.01; dy = 0; dist = 0.01 }
                     if dist < minDist {
-                        let push = (minDist - dist) / 2
+                        let overlap = minDist - dist
                         let nx = dx / dist, ny = dy / dist
-                        pos[i].x -= nx * push; pos[i].y -= ny * push
-                        pos[j].x += nx * push; pos[j].y += ny * push
-                        let rvx = velocities[j].dx - velocities[i].dx
-                        let rvy = velocities[j].dy - velocities[i].dy
-                        let rel = rvx * nx + rvy * ny
+                        positions[i].x -= nx * overlap / 2
+                        positions[i].y -= ny * overlap / 2
+                        positions[j].x += nx * overlap / 2
+                        positions[j].y += ny * overlap / 2
+                        let rel = (velocities[j].dx - velocities[i].dx) * nx
+                            + (velocities[j].dy - velocities[i].dy) * ny
                         if rel < 0 {
-                            let impulse = -rel * 0.6
+                            let impulse = -rel * 0.55
                             velocities[i].dx -= impulse * nx; velocities[i].dy -= impulse * ny
                             velocities[j].dx += impulse * nx; velocities[j].dy += impulse * ny
+                            let squash = min(0.16, -rel / 900)
+                            for k in [i, j] {
+                                squeezes[k] = CGSize(
+                                    width: 1 - squash * abs(nx) + squash * 0.6 * abs(ny),
+                                    height: 1 - squash * abs(ny) + squash * 0.6 * abs(nx))
+                            }
                         }
                     }
                 }
             }
         }
-        // 边界约束：不出原头像排范围，碰边软反弹
+        // 边界回弹 + 挤压
         let halfW = item.width / 2, halfH = item.height / 2
         for i in 0..<count {
-            if pos[i].x < halfW { pos[i].x = halfW; velocities[i].dx = abs(velocities[i].dx) * 0.45 }
-            if pos[i].x > area.width - halfW { pos[i].x = area.width - halfW; velocities[i].dx = -abs(velocities[i].dx) * 0.45 }
-            if pos[i].y < halfH { pos[i].y = halfH; velocities[i].dy = abs(velocities[i].dy) * 0.45 }
-            if pos[i].y > area.height - halfH { pos[i].y = area.height - halfH; velocities[i].dy = -abs(velocities[i].dy) * 0.45 }
+            if positions[i].x < halfW {
+                positions[i].x = halfW
+                if velocities[i].dx < 0 {
+                    squeezes[i].width = 1 - min(0.14, -velocities[i].dx / 1400)
+                    velocities[i].dx = -velocities[i].dx * 0.5
+                }
+            }
+            if positions[i].x > area.width - halfW {
+                positions[i].x = area.width - halfW
+                if velocities[i].dx > 0 {
+                    squeezes[i].width = 1 - min(0.14, velocities[i].dx / 1400)
+                    velocities[i].dx = -velocities[i].dx * 0.5
+                }
+            }
+            if positions[i].y < halfH {
+                positions[i].y = halfH
+                if velocities[i].dy < 0 {
+                    squeezes[i].height = 1 - min(0.14, -velocities[i].dy / 1400)
+                    velocities[i].dy = -velocities[i].dy * 0.5
+                }
+            }
+            if positions[i].y > area.height - halfH {
+                positions[i].y = area.height - halfH
+                if velocities[i].dy > 0 {
+                    squeezes[i].height = 1 - min(0.14, velocities[i].dy / 1400)
+                    velocities[i].dy = -velocities[i].dy * 0.5
+                }
+            }
         }
-        // ZStack 把每项居中，偏移相对区域中心。
-        offsets = (0..<count).map { i in
-            CGSize(width: pos[i].x - area.width / 2,
-                   height: pos[i].y - anchorY)
-        }
+        // 静止判定：速度全低且重力稳定 -> 停帧，倾斜变化再唤醒
+        let maxSpeed = velocities.map { hypot($0.dx, $0.dy) }.max() ?? 0
+        if maxSpeed < 6 { setSettled(true) }
     }
 }
