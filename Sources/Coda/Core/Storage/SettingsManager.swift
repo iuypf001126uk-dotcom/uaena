@@ -1055,8 +1055,9 @@ final class SettingsManager: ObservableObject {
         // Keep upstream update checks off by default in Studio builds.
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? false
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
-        automixEnabled = defaults.object(forKey: Keys.automix) as? Bool ?? false
-        gaplessPlaybackEnabled = (defaults.object(forKey: Keys.gaplessPlaybackEnabled) as? Bool ?? true) && !automixEnabled
+        let storedAutomix = defaults.object(forKey: Keys.automix) as? Bool ?? false
+        automixEnabled = storedAutomix
+        gaplessPlaybackEnabled = (defaults.object(forKey: Keys.gaplessPlaybackEnabled) as? Bool ?? true) && !storedAutomix
         loudnessCompensationEnabled = defaults.object(forKey: Keys.loudnessCompensation) as? Bool ?? true
         Keys.legacyAutoMixKeys.forEach { key in
             if key != Keys.loudnessCompensation { defaults.removeObject(forKey: key) }
