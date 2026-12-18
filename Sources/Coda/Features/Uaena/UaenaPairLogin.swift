@@ -873,7 +873,7 @@ private struct UaenaQRScannerView: UIViewControllerRepresentable {
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.videoGravity = .resizeAspectFill
             preview.frame = view.bounds
-            preview.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
             view.layer.addSublayer(preview)
             // 扫码框
             let box = UIView()
