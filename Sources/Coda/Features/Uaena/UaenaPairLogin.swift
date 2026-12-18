@@ -831,6 +831,8 @@ private struct UaenaQRScannerView: UIViewControllerRepresentable {
         var onScan: ((String) -> Void)?
         private let session = AVCaptureSession()
         private var delivered = false
+        private var previewLayer: AVCaptureVideoPreviewLayer?
+        private var scanBox: UIView?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -873,6 +875,7 @@ private struct UaenaQRScannerView: UIViewControllerRepresentable {
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.videoGravity = .resizeAspectFill
             preview.frame = view.bounds
+            previewLayer = preview
             view.layer.addSublayer(preview)
             // 扫码框
             let box = UIView()
@@ -885,9 +888,21 @@ private struct UaenaQRScannerView: UIViewControllerRepresentable {
                                width: side, height: side)
             box.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin,
                                     .flexibleTopMargin, .flexibleBottomMargin]
+            scanBox = box
             view.addSubview(box)
             DispatchQueue.global(qos: .userInitiated).async { [session] in
                 session.startRunning()
+            }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            previewLayer?.frame = view.bounds
+            if let box = scanBox {
+                let side = min(view.bounds.width, view.bounds.height) * 0.62
+                box.frame = CGRect(x: (view.bounds.width - side) / 2,
+                                   y: (view.bounds.height - side) / 2,
+                                   width: side, height: side)
             }
         }
 
