@@ -847,6 +847,9 @@ struct AccountDetailsView: View {
 struct AccountSwitcherPopover: View {
     @ObservedObject private var accountManager = MusicAccountManager.shared
     @ObservedObject private var aggregateMode = AggregateMode.shared
+    /// 163: 卡片排末尾「本设备登录」卡（与添加账号弹窗「本地扫码
+    /// 登录」同一扫码页）。iPad 照片定名；手机同款卡片排一并有。
+    @State private var showPairLogin = false
 
     var body: some View {
         ScrollView {
@@ -863,6 +866,7 @@ struct AccountSwitcherPopover: View {
                         }
                     }
                 }
+                pairLoginCard
             }
             .padding(12)
         }
@@ -872,6 +876,55 @@ struct AccountSwitcherPopover: View {
         .tint(Theme.accent)
         .task { await accountManager.refreshMemberships() }
         .modifier(PopoverOnCompact())
+        .sheet(isPresented: $showPairLogin) {
+            NavigationStack {
+                UaenaPairLoginView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { showPairLogin = false }
+                        }
+                    }
+            }
+        }
+    }
+
+    /// 与平台卡同尺寸（高 60、圆角 16）的「本设备登录」卡。
+    private var pairLoginCard: some View {
+        Button {
+            showPairLogin = true
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(.white.opacity(0.18))
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 19, weight: .semibold))
+                }
+                .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("本设备登录").font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Text("扫码同步账号与数据").font(.system(size: 12)).opacity(0.95).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .opacity(0.9)
+            }
+            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+            .padding(.horizontal, Theme.Spacing.control)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .foregroundStyle(.white)
+            .background(
+                LinearGradient(colors: [Theme.accent, Theme.accent.opacity(0.72)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(SwitcherCardButtonStyle())
+        .accessibilityLabel("本设备登录，扫码同步账号与数据")
     }
 
     private func switcherRow(_ identity: AccountCardIdentity, isOn: Bool, action: @escaping () -> Void) -> some View {
