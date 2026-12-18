@@ -116,7 +116,7 @@ struct NeteasePodcastCoverCard: View {
             cornerRadius: Theme.Radius.cover,
             reservesTitleSpace: true,
             badge: .netease,
-            badgeLabel: "\(radio.programCount) 期"
+            badgeLabel: "\(radio.programCount)期"
         )
     }
 }

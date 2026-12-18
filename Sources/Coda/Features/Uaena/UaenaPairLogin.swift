@@ -105,7 +105,7 @@ enum UaenaPairLogin {
 
     static func encrypt(_ payload: Payload, for session: Session) throws -> Data {
         let plain = try JSONEncoder().encode(payload)
-        guard plain.count <= maxPayloadBytes else { throw PairError.tooLarge }
+        guard plain.count <= maxPayloadBytes else { throw PairError.tooLarge(plain.count) }
         let ephemeral = Curve25519.KeyAgreement.PrivateKey()
         let receiverPublic = try Curve25519.KeyAgreement.PublicKey(
             rawRepresentation: Data(base64Encoded: session.publicKey) ?? Data())
@@ -139,11 +139,11 @@ enum UaenaPairLogin {
     }
 
     enum PairError: LocalizedError {
-        case expired, tooLarge, decryptFailed, network(String), notUaenaCode, authFailed
+        case expired, tooLarge(Int), decryptFailed, network(String), notUaenaCode, authFailed
         var errorDescription: String? {
             switch self {
             case .expired: return "二维码已过期，请在待登录设备上刷新后重新扫码。"
-            case .tooLarge: return "要传的数据太大（超过 12MB），请取消勾选自定义背景图后重试。"
+            case .tooLarge(let bytes): return "要传的数据太大（约 \(String(format: "%.1f", Double(bytes) / 1_048_576))MB，超过 12MB 上限），请取消勾选自定义背景图后重试。"
             case .decryptFailed: return "解密失败：数据可能已损坏或被篡改，已拒绝导入。"
             case .network(let message): return "网络失败：\(message)"
             case .notUaenaCode: return "这不是 Uaena 的登录二维码，已拒绝。"
@@ -161,8 +161,18 @@ enum UaenaPairLogin {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 60
         let (_, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 201 else {
-            throw PairError.network("服务器拒绝投递（\((response as? HTTPURLResponse)?.statusCode ?? -1)），会话可能已过期或已被使用。")
+        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard code == 201 else {
+            switch code {
+            case 413:
+                throw PairError.network("数据太大被服务器拒绝（413，约 \(String(format: "%.1f", Double(wire.count) / 1_048_576))MB），请取消勾选自定义背景图后重试。")
+            case 409:
+                throw PairError.network("这个二维码已被使用，请在待登录设备上刷新二维码后重新扫码。")
+            case 404, 410:
+                throw PairError.network("二维码已过期，请在待登录设备上刷新后重新扫码。")
+            default:
+                throw PairError.network("服务器拒绝投递（\(code)），请检查网络后重试。")
+            }
         }
     }
 
@@ -256,7 +266,8 @@ enum UaenaPairLogin {
             for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
             where name.hasSuffix(".jpg") {
                 if let data = try? Data(contentsOf: dir.appendingPathComponent(name)) {
-                    result["UaenaBackground/\(name)"] = data.base64EncodedString()
+                    result["UaenaBackground/\(name)"] =
+                        compressedBackground(data).base64EncodedString()
                 }
             }
         }
@@ -268,6 +279,26 @@ enum UaenaPairLogin {
             }
         }
         return result
+    }
+
+    /// 163: 背景图原图可能好几 MB，发送前降采样+重压缩
+    /// （最长边 1600、JPEG 0.8），小图原样传，避免撑爆载荷上限。
+    private static func compressedBackground(_ data: Data) -> Data {
+        #if os(iOS)
+        guard data.count > 1_500_000, let image = UIImage(data: data) else { return data }
+        let maxSide: CGFloat = 1600
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale,
+                          height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        if let jpeg = resized.jpegData(compressionQuality: 0.8), jpeg.count < data.count {
+            return jpeg
+        }
+        #endif
+        return data
     }
 
     @MainActor
@@ -427,6 +458,8 @@ enum UaenaPairLogin {
 // MARK: - 设置页入口与流程页
 
 struct UaenaPairLoginView: View {
+    /// 163: 嵌在「添加音乐平台账号」弹窗里时不重复导航标题。
+    var embedded = false
     @State private var mode: Mode?
     @State private var records: [UaenaPairLogin.PairedRecord] = UaenaPairLogin.records
     @State private var revoked: Set<String> = UaenaPairLogin.revokedDevices
@@ -500,7 +533,7 @@ struct UaenaPairLoginView: View {
                 }
             }
         }
-        .navigationTitle("扫码登录其他设备")
+        .navigationTitle(embedded ? "" : "扫码登录其他设备")
         .sheet(item: $mode) { mode in
             NavigationStack {
                 Group {

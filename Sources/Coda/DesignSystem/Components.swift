@@ -186,18 +186,22 @@ private struct CoverBadge<Icon: View, Label: View>: View {
     @ViewBuilder let text: () -> Label
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.tight) {
+        // 163: 窄卡上数字绝不省略号截断——内边距收紧、字号下限
+        // 放到 0.45（caption2 11pt 最小约 5pt），配合播放量去 ".0"、
+        // 歌曲数去空格，最长样本 1,103首 + 22.9M 在约 100pt 窄卡
+        // 内完整显示且左右不重叠。
+        HStack(spacing: 3) {
             icon()
             text()
                 .font(Theme.Typography.badge.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.45)
                 .allowsTightening(true)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, Theme.Spacing.small)
-        .padding(.vertical, Theme.Spacing.tight)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
         // A static fill, not a live material: shelves show dozens of these,
         // and each backdrop blur is re-sampled every frame while the window
         // scales (app switcher, player zoom), which made the home page stutter.

@@ -85,7 +85,7 @@ struct PlatformPlaylistsView: View {
                         ForEach(playlists) { playlist in
                             NavigationLink(value: Destination.playlist(playlist.id)) {
                                 PlaylistCoverCard(playlist: playlist, badge: provider,
-                                                  badgeLabel: String(localized: "\(playlist.trackCount) 首"))
+                                                  badgeLabel: String(localized: "\(playlist.trackCount)首"))
                             }
                             .buttonStyle(.interactiveCard)
                         }
@@ -168,7 +168,7 @@ struct AggregateLibrarySections: View {
                             Button { openDestination(.playlist(entry.playlist.id)) } label: {
                                 // The platform icon and song count share the cover's corner mark.
                                 PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
-                                                  badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
+                                                  badgeLabel: String(localized: "\(entry.playlist.trackCount)首"))
                             }
                             .buttonStyle(.interactiveCard)
                             .contextMenu { playlistMenu(entry) }
@@ -309,7 +309,7 @@ struct AggregateLibrarySections: View {
                     HomeCoverShelf(items: entries, cardWidth: Theme.Layout.cardSize, rows: 1) { entry in
                         Button { openDestination(.playlist(entry.playlist.id)) } label: {
                             PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
-                                              badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
+                                              badgeLabel: String(localized: "\(entry.playlist.trackCount)首"))
                         }
                         .buttonStyle(.interactiveCard)
                         .contextMenu { playlistMenu(entry) }

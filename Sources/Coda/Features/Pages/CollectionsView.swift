@@ -348,7 +348,7 @@ struct LibrarySectionView: View {
                             ForEach(playlists) { playlist in
                                 NavigationLink(value: Destination.playlist(playlist.id)) {
                                     PlaylistCoverCard(playlist: playlist, badge: account.provider,
-                                                      badgeLabel: String(localized: "\(playlist.trackCount) 首"))
+                                                      badgeLabel: String(localized: "\(playlist.trackCount)首"))
                                 }.buttonStyle(.interactiveCard)
                             }
                         case .albums:

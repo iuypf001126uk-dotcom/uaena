@@ -454,7 +454,7 @@ private struct LoginSheet: View {
             Text(addsAccount ? "添加音乐平台账号" : "登录音乐平台")
                 .font(Theme.Typography.sectionTitle)
                 .padding(.top, Theme.Spacing.section)
-            PlatformLoginPanel(initialProvider: addingProvider ?? account.provider, addsAccount: addsAccount, session: session)
+            PlatformLoginPanel(initialProvider: addingProvider ?? account.provider, addsAccount: addsAccount, session: session, showsPairLogin: true)
             Button("取消") { dismiss() }
                 .buttonStyle(.plain).font(Theme.Typography.caption).foregroundStyle(.secondary)
                 .padding(.bottom, Theme.Spacing.section).disabled(session.isSaving)
@@ -471,6 +471,10 @@ private struct LoginSheet: View {
 struct PlatformLoginPanel: View {
     let initialProvider: MusicProvider
     var addsAccount: Bool
+    /// 163: 「添加音乐平台账号」弹窗里与各平台并列的「本地扫码登录」
+    /// 入口（设置页原入口保留）。引导页不显示。
+    var showsPairLogin = false
+    @State private var pairLoginSelected = false
     /// Owned by whoever presents the sheet this panel is in, never by the sheet.
     @ObservedObject var session: PlatformLoginSession
 
@@ -490,39 +494,70 @@ struct PlatformLoginPanel: View {
         } else {
             VStack(spacing: Theme.Spacing.section) {
                 switcher
-                let login = session.login(for: provider)
-                PlatformLoginSheet(addsAccount: addsAccount, session: session, login: login)
-                    // A fresh page per sign-in, so each one starts its own code.
-                    .id(ObjectIdentifier(login))
+                if showsPairLogin && pairLoginSelected {
+                    UaenaPairLoginView(embedded: true)
+                        .frame(height: 480)
+                } else {
+                    let login = session.login(for: provider)
+                    PlatformLoginSheet(addsAccount: addsAccount, session: session, login: login)
+                        // A fresh page per sign-in, so each one starts its own code.
+                        .id(ObjectIdentifier(login))
+                }
             }
         }
     }
 
     private var switcher: some View {
-        HStack(spacing: 4) {
-            ForEach(MusicProvider.allCases) { item in
-                let selected = item == provider
-                Button {
-                    guard item != provider else { return }
-                    session.select(item)
-                } label: {
-                    VStack(spacing: 4) {
-                        PlatformMark(provider: item, size: 22)
-                        Text(Self.shortName(item)).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1)
+        // 163: 平台加「本地扫码登录」共六项，340pt 弹窗里横向滚动，
+        // 每项固定宽度、六字完整可见不截断。
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(MusicProvider.allCases) { item in
+                    let selected = !pairLoginSelected && item == provider
+                    Button {
+                        pairLoginSelected = false
+                        guard item != provider else { return }
+                        session.select(item)
+                    } label: {
+                        VStack(spacing: 4) {
+                            PlatformMark(provider: item, size: 22)
+                            Text(Self.shortName(item)).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1)
+                        }
+                        .foregroundStyle(selected ? Theme.accent : .secondary)
+                        .frame(width: 56)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(selected ? Theme.accent.opacity(0.12) : .clear))
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .foregroundStyle(selected ? Theme.accent : .secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(selected ? Theme.accent.opacity(0.12) : .clear))
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.name)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item.name)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                if showsPairLogin {
+                    Button {
+                        pairLoginSelected = true
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 20))
+                                .frame(height: 22)
+                            Text("本地扫码登录").font(.caption2.weight(pairLoginSelected ? .semibold : .regular)).lineLimit(1)
+                        }
+                        .foregroundStyle(pairLoginSelected ? Theme.accent : .secondary)
+                        .frame(width: 76)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(pairLoginSelected ? Theme.accent.opacity(0.12) : .clear))
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("本地扫码登录")
+                    .accessibilityAddTraits(pairLoginSelected ? .isSelected : [])
+                }
             }
+            .padding(.horizontal)
         }
-        .padding(.horizontal)
         .disabled(session.isSaving)
     }
 

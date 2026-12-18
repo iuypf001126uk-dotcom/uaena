@@ -574,23 +574,29 @@ enum Formatters {
     }
 
     static func playCount(_ count: Int) -> String {
+        // 163: 紧凑格式去掉无意义的 ".0"（18.0M→18M、34.0万→34万），
+        // 窄卡角标少一位、数字完整可读不截断。
+        func compact(_ value: Double, _ unit: String) -> String {
+            let text = String(format: "%.1f", value)
+            return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + unit
+        }
         if usesChineseUnits {
             switch count {
             case 100_000_000...:
-                return String(format: "%.1f亿", Double(count) / 100_000_000)
+                return compact(Double(count) / 100_000_000, "亿")
             case 10_000...:
-                return String(format: "%.1f万", Double(count) / 10_000)
+                return compact(Double(count) / 10_000, "万")
             default:
                 return String(count)
             }
         }
         switch count {
         case 1_000_000_000...:
-            return String(format: "%.1fB", Double(count) / 1_000_000_000)
+            return compact(Double(count) / 1_000_000_000, "B")
         case 1_000_000...:
-            return String(format: "%.1fM", Double(count) / 1_000_000)
+            return compact(Double(count) / 1_000_000, "M")
         case 10_000...:
-            return String(format: "%.1fK", Double(count) / 1_000)
+            return compact(Double(count) / 1_000, "K")
         default:
             return String(count)
         }
