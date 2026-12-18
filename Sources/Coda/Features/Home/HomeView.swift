@@ -322,19 +322,24 @@ struct CoverCardBody: View {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
                 )
-                .overlay(alignment: .topTrailing) {
-                    if playCount > 0 {
-                        PlayCountBadge(count: playCount)
-                            .padding(Theme.Spacing.small)
+                // 162 角标防重叠：左右角标放进同一行 HStack 分配宽度，
+                // 窄卡+长数字（1,103 首 / 18.0M）时字号自适应缩小，
+                // 两个胶囊永不叠在一起（此前两个独立 overlay 向中间生长重叠）。
+                .overlay(alignment: .top) {
+                    HStack(alignment: .top, spacing: 4) {
+                        if let badge, let badgeLabel {
+                            CoverInfoBadge(provider: badge, text: badgeLabel)
+                                .layoutPriority(1)
+                        } else if let badge {
+                            CoverPlatformMarks(providers: [badge])
+                        }
+                        Spacer(minLength: 4)
+                        if playCount > 0 {
+                            PlayCountBadge(count: playCount)
+                                .layoutPriority(1)
+                        }
                     }
-                }
-                .overlay(alignment: .topLeading) {
-                    if let badge, let badgeLabel {
-                        CoverInfoBadge(provider: badge, text: badgeLabel)
-                            .padding(Theme.Spacing.small)
-                    } else if let badge {
-                        CoverPlatformMarks(providers: [badge])
-                    }
+                    .padding(Theme.Spacing.small)
                 }
                 // One bitmap per cover instead of a masked layer stack; the
                 // play control stays outside so it remains a live control.

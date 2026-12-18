@@ -192,6 +192,8 @@ private struct CoverBadge<Icon: View, Label: View>: View {
                 .font(Theme.Typography.badge.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .allowsTightening(true)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, Theme.Spacing.small)
