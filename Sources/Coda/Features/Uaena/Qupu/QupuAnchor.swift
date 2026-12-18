@@ -209,7 +209,7 @@ enum QupuAnchorEngine {
             if points.last!.position < total {
                 let last = points.last!
                 let endTime = min(safeDuration,
-                                  last.time + (total - last.position) * nominal * 1.12)
+                                  last.time + (total - last.position) * nominal * 1.05)
                 points.append((max(endTime, last.time + 0.1), total))
             }
             return QupuAnchorMap(points: shaped(points, nominal: nominal,
@@ -226,7 +226,7 @@ enum QupuAnchorEngine {
            firstVocal.time > 1, firstLyricUnit > 0 {
             let endTime = min(safeDuration,
                               firstVocal.time
-                                + (total - Double(firstLyricUnit)) * nominal * 1.12)
+                                + (total - Double(firstLyricUnit)) * nominal * 1.05)
             let points: [(time: Double, position: Double)] = [
                 (0, 0),
                 (firstVocal.time, Double(firstLyricUnit)),
@@ -263,8 +263,14 @@ enum QupuAnchorEngine {
     /// 161 段速度整形（软锚点）：锚点段等效速度远离拍速时
     /// （简化谱缺重复段、间奏长空白、片段遍次错配），不把等待
     /// 均匀摊进整段、也不在锚点前停住——把段速度钳制在拍速的
-    /// 0.82–1.18 倍，锚点落点允许相应提前/延后，推进速度始终
+    /// 0.82–1.08 倍，锚点落点允许相应提前/延后，推进速度始终
     /// 接近演唱拍速。手动锚点是用户亲手钉的，保持硬落点。
+    /// 165 上限 1.18→1.08：164 真机反馈「比之前好一点，谱仍
+    /// 跟不上、唱的太快」。离线复算《Love wins all》（271 秒、
+    /// 49 小节、锚点 23.64 秒@小节4、101.59 秒@小节16）三段
+    /// 原始速度 5.91/6.99/5.14 秒/小节全被钳到上限，整首恒定
+    /// 名义×1.18=4.44 秒/小节系统性偏慢；上限收紧到 1.08 后
+    /// 段速度更贴近名义拍速，下限 0.82 不动防抢拍。
     static func shaped(_ points: [(time: Double, position: Double)],
                        nominal: Double,
                        hardPositions: Set<Double> = [])
@@ -281,7 +287,7 @@ enum QupuAnchorEngine {
                 continue
             }
             let pace = (target.time - previous.time) / spanPosition
-            let clamped = min(max(pace, nominal * 0.82), nominal * 1.18)
+            let clamped = min(max(pace, nominal * 0.82), nominal * 1.08)
             result.append((previous.time + spanPosition * clamped,
                            target.position))
         }

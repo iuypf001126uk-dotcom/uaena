@@ -1008,13 +1008,21 @@ struct QupuDetailView: View {
             ? (player.lyrics?.synchronizedLines ?? []).map { ($0.time, $0.text) }
             : []
         // 161 名义小节时长：有拍速按拍速；无拍速按整首时长估
-        // 全曲小节数（简化谱约 49 小节、全曲通常 65–80 小节），
-        // 钳制在常见慢歌区间，避免尾段被全曲时长拉慢。
+        // 全曲小节数，钳制在常见慢歌区间，避免尾段被全曲时长拉慢。
+        // 165 修正估算：原按全曲 72 小节估，《Love wins all》
+        // 271 秒得 3.76 秒/小节，明显慢于有拍速种子谱的名义值
+        // （拍速 80–106 对应 2.26–3.0 秒/小节），再经段速度上限
+        // 放大成整首 4.44 秒/小节——164 真机「谱跟不上」的主因。
+        // 全曲实际通常 85–95 小节（该歌同步歌词行距中位数
+        // 4.85 秒≈2 小节，反推约 2.4 秒/小节），改按 88 小节估、
+        // 钳制 2.6–3.6：该歌名义 3.08 秒/小节，段速度上限
+        // 1.08 倍后约 3.33 秒/小节，比 164 快约 25%，仍慢于真实
+        // 和弦轮换，不矫枉过正抢拍。
         let nominalBar: Double
         if let tempo {
             nominalBar = Double(beatsPerBar) * 60.0 / Double(max(tempo, 30))
         } else if isCurrentSong, timelineDuration > 60 {
-            nominalBar = min(max(timelineDuration / 72, 2.8), 4.2)
+            nominalBar = min(max(timelineDuration / 88, 2.6), 3.6)
         } else {
             nominalBar = Double(beatsPerBar) * 60.0 / 72.0
         }
@@ -1027,6 +1035,20 @@ struct QupuDetailView: View {
                 syncedLines: synced, duration: timelineDuration,
                 manualAnchors: store.manualAnchors[entry.id] ?? [],
                 nominalUnitSeconds: nominalBar)
+            // 165 锚点诊断日志（不含凭据）：下次谱速反馈可直接
+            // 从日志核对模式/名义小节时长/各段落点，不再靠猜。
+            if let barAnchor {
+                let pointsText = barAnchor.points
+                    .map { String(format: "%.1fs@%.0f", $0.time, $0.position) }
+                    .joined(separator: " ")
+                RunLogStore.shared.log(
+                    category: .lyrics, level: .info,
+                    message: "曲谱锚定 \(entry.id) \(barAnchor.mode.label)"
+                        + " 小节\(bars.count) 同步歌词\(synced.count)行"
+                        + " 时长\(Int(timelineDuration))s"
+                        + String(format: " 名义%.2fs/小节", nominalBar)
+                        + " 落点[\(pointsText)]")
+            }
         }
         if let score, !score.lines.isEmpty {
             let nominalLine = nominalBar

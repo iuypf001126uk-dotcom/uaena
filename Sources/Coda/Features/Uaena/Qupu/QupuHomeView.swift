@@ -47,7 +47,11 @@ struct UaenaQupuView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 150)
+            // 165 首页底部留白：原 150 小于迷你栏+底栏+底部安全区
+            // 实际占用（约 182），滚到底最后一张卡被双栏压住重叠
+            // （164 手机截图）。按双栏 clearance + 安全区余量留足，
+            // 手机 iPad 同改；配色/玻璃参数不动。
+            .padding(.bottom, Theme.Layout.FloatingChrome.fullChromeClearance + 44)
             .frame(maxWidth: isPad ? 1180 : .infinity) // 163: iPad 横屏与详情页同宽，不再窄一截
             .frame(maxWidth: .infinity)
         }
