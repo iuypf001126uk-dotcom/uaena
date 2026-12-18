@@ -270,6 +270,7 @@ enum UaenaPairLogin {
         return result
     }
 
+    @MainActor
     private static func keychainServices() -> [String] {
         var services = [CodaIdentity.keychainService("music-accounts")]
         for plugin in PluginManager.shared.plugins {
@@ -278,6 +279,7 @@ enum UaenaPairLogin {
         return services
     }
 
+    @MainActor
     private static func exportKeychain() -> [KeychainItem] {
         var items: [KeychainItem] = []
         for service in keychainServices() {
