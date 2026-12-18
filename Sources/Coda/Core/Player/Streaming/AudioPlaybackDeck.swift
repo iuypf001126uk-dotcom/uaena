@@ -10,6 +10,8 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     var onSeekCompleted: (() -> Void)?
     var onEnded: (() -> Void)?
     var onFailure: ((Error) -> Void)?
+    /// 167：单引擎无缝队列推进到下一首时回调（真无缝）。
+    var onGaplessAdvanced: ((Int) -> Void)?
 
     private(set) var state: AudioPlaybackState = .idle
     private(set) var itemIdentifier: Int?
@@ -23,6 +25,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     private var source: URL?
     private var finishedPosition: TimeInterval?
     private var currentEntryID: AudioEntryId?
+    private var queuedGapless: (entryID: AudioEntryId, identifier: Int, url: URL)?
     private var initialSeek: TimeInterval?
     private var isSeeking = false
     private var seekWatchdog: Task<Void, Never>?
@@ -33,7 +36,11 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     private var outputVolume: Float = 1
     private var studioChain: StudioAudioChain?
     private var studioConfig: StudioRenderConfiguration = .bypass
+    private var spectrumTapEnabled = true
     var httpDataSink: ((HTTPAudioDataChunk) -> Void)?
+    var cachedChunkReader: ((Int64, Int) -> CachedAudioSlice?)?
+    var hasActiveHTTPDataSink: Bool { httpDataSink != nil }
+    var hasQueuedGapless: Bool { queuedGapless != nil }
     var sampleSink: ((AVAudioPCMBuffer) -> Void)?
     /// The three-band EQ AutoMix moves during a hand-over; flat and detached otherwise.
     private let autoMixEqualizer = AutoMixEqualizerProcessor()
@@ -143,6 +150,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
                 bufferSizeInSeconds: max(bufferDuration, 8),
                 secondsRequiredToStartPlaying: 0.3, gracePeriodAfterSeekInSeconds: 0.1),
             outputFormat: format, httpDataSink: httpDataSink,
+            cachedChunkReader: cachedChunkReader,
             initialNodes: initialNodes)
         self.player = player
         channelCount = format?.channelCount ?? 2
@@ -154,7 +162,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
             pitch: studioConfig.pitchCents,
             varispeed: studioConfig.varispeedRate
         )
-        if let sampleSink {
+        if spectrumTapEnabled, let sampleSink {
             player.frameFiltering.add(entry: "coda.spectrum") { buffer, _ in sampleSink(buffer) }
         }
         return await withCheckedContinuation { continuation in
@@ -184,6 +192,39 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
 
     func play(atRate rate: Float) { self.rate = rate }
 
+    /// 167：采样级渲染增益淡出（无缝交接旧 deck 用，防爆音）。
+    func fadeOut(duration: TimeInterval) {
+        player?.setRenderGain(0, rampDuration: duration)
+    }
+
+    /// 167 后台降温：拆/装频谱 tap，后台或无可视化时不再每帧拷贝 PCM。
+    func setSpectrumTapEnabled(_ enabled: Bool) {
+        guard spectrumTapEnabled != enabled else { return }
+        spectrumTapEnabled = enabled
+        guard let player else { return }
+        if enabled {
+            if let sampleSink, !player.frameFiltering.hasEntries {
+                player.frameFiltering.add(entry: "coda.spectrum") { buffer, _ in sampleSink(buffer) }
+            }
+        } else {
+            player.frameFiltering.remove(entry: "coda.spectrum")
+        }
+    }
+
+    /// 167 真无缝：下一首排进同一 AudioPlayer 队列，样本级 0ms 衔接。
+    func queueGapless(_ url: URL, identifier: Int) -> Bool {
+        guard let player, isReady, queuedGapless == nil else { return false }
+        let entryID = player.queue(url: url)
+        queuedGapless = (entryID: entryID, identifier: identifier, url: url)
+        return true
+    }
+
+    func cancelGaplessQueue() {
+        guard queuedGapless != nil else { return }
+        queuedGapless = nil
+        player?.clearQueuedEntries()
+    }
+
     func setAutoMixEqualizer(lowGain: Float, midGain: Float, highGain: Float) {
         let topologyChanged = autoMixEqualizer.setGains(low: lowGain, mid: midGain, high: highGain)
         if topologyChanged { syncEffectGraph() }
@@ -191,17 +232,18 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
 
     func resetAutoMixEqualizer() { setAutoMixEqualizer(lowGain: 0, midGain: 0, highGain: 0) }
 
-    func pause() {
+    func pause(immediate: Bool = false) {
         wantsPlayback = false
         // A muted initial load or seek keeps decoding until it can settle at the requested sample.
-        if !isSeeking, loadContinuation == nil {
-            player?.pause()
+        if immediate || (!isSeeking && loadContinuation == nil) {
+            player?.pause(immediate: immediate)
             if hasCurrentItem { transition(to: .paused) }
         }
     }
 
     func seek(to seconds: TimeInterval) {
         guard let player else { initialSeek = max(seconds, 0); return }
+        cancelGaplessQueue()
         isSeeking = true
         finishedPosition = nil
         player.volume = 0
@@ -292,6 +334,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
         source = nil
         finishedPosition = nil
         currentEntryID = nil
+        queuedGapless = nil
         player?.delegate = nil
         player?.stop()
         player = nil
@@ -315,6 +358,18 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
 
     func audioPlayerDidStartPlaying(player: AudioPlayer, with entryId: AudioEntryId) {
         guard player === self.player else { return }
+        if let queued = queuedGapless, queued.entryID == entryId {
+            queuedGapless = nil
+            currentEntryID = entryId
+            itemID = UUID()
+            itemIdentifier = queued.identifier
+            source = queued.url
+            finishedPosition = nil
+            initialSeek = nil
+            isSeeking = false
+            onGaplessAdvanced?(queued.identifier)
+            return
+        }
         currentEntryID = entryId
         guard let target = initialSeek else { return }
         initialSeek = nil

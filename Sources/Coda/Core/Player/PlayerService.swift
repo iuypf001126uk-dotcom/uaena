@@ -1513,6 +1513,7 @@ final class PlayerService: ObservableObject {
         seekCompletion = nil
         engine.clear()
         engine.httpDataSink = nil
+        engine.cachedChunkReader = nil
         isBuffering = false
         completion?()
     }
@@ -1555,7 +1556,8 @@ final class PlayerService: ObservableObject {
         guard clockIsActive else { return .seconds(1) }
         #if os(iOS)
         if UIApplication.shared.applicationState == .background {
-            return .milliseconds(500)
+            // 167 后台降温：后台时钟采样 500ms→1s，锁屏歌词/停滞监督仍够用。
+            return .seconds(1)
         }
         let showsLyrics = showNowPlaying || activePanel == .lyrics
         #else
@@ -1578,6 +1580,13 @@ final class PlayerService: ObservableObject {
         #else
         let visible = MainWindowVisibility.shared.isVisible
         #endif
+        // 167 后台降温：后台/暂停/低电量/温度 serious+ 时拆掉频谱 tap，
+        // 不再每帧拷贝 PCM；前台播放页可见时恢复。频谱旁路语义不变。
+        let thermalWarm = ProcessInfo.processInfo.thermalState == .serious
+            || ProcessInfo.processInfo.thermalState == .critical
+        let tapEnabled = visible && isPlaying
+            && !SettingsManager.shared.lowPowerMode && !thermalWarm
+        engine.setSpectrumTapEnabled(tapEnabled)
         AudioSpectrum.shared.setBackgroundBypass(!visible || !isPlaying)
         AudioSpectrum.shared.setPowerSaverBypass(SettingsManager.shared.lowPowerMode)
     }
@@ -1849,8 +1858,18 @@ final class PlayerService: ObservableObject {
 
     // MARK: - Advancing
 
+    private var isManualGaplessPromote = false
+
     private func advanceToNext(userInitiated: Bool) {
         if pendingQishuiScene != nil { cancelQishuiFeedLoad() }
+        // 167 真无缝：手动下一首时若下一首已预载就绪，直接零延迟提升。
+        if userInitiated, isPlaying, SettingsManager.shared.gaplessPlaybackEnabled,
+           let target = autoMixTarget() {
+            isManualGaplessPromote = true
+            let promoted = autoMix.promotePreparedIfReady(for: target.id, wantsPlayback: true)
+            isManualGaplessPromote = false
+            if promoted { return }
+        }
         let step = PlaybackAdvancePlan.next(
             queueCount: activeQueue.count, currentIndex: currentIndex,
             hasPlayNext: !playNextList.isEmpty, isFM: isFMMode,
@@ -2416,6 +2435,9 @@ final class PlayerService: ObservableObject {
             }
             streamCache = writer
             engine.httpDataSink = writer.map { writer in { chunk in writer.receive(chunk) } }
+            engine.cachedChunkReader = writer.map { writer in
+                { offset, maxLength in writer.readCached(from: offset, maxLength: maxLength) }
+            }
         }
         engine.sampleSink = AudioSpectrum.shared.makeStreamingSink()
         bindEngineCallbacks(track: track, generation: generation, installationID: installationID,
@@ -2850,10 +2872,17 @@ final class PlayerService: ObservableObject {
             // 153：混播完成（含校正 seek）后顺手重同步歌词游标。
             self.scheduleLyricsResync()
         }
-        autoMixSettingObservation = SettingsManager.shared.$automixEnabled
-            .removeDuplicates().dropFirst().sink { [weak self] enabled in
-                if !enabled { self?.cancelAutoMixPreparation() }
+        autoMixSettingObservation = Publishers.CombineLatest(
+            SettingsManager.shared.$automixEnabled.removeDuplicates(),
+            SettingsManager.shared.$gaplessPlaybackEnabled.removeDuplicates()
+        )
+        .dropFirst()
+        .sink { [weak self] automixOn, gaplessOn in
+            self?.cancelAutoMixPreparation()
+            if automixOn || gaplessOn {
+                self?.prepareAutoMixIfNeeded()
             }
+        }
     }
 
     /// The song the player would move to on its own, when a hand-over into it
@@ -2871,7 +2900,9 @@ final class PlayerService: ObservableObject {
 
     private func prepareAutoMixIfNeeded() {
         guard let track = currentTrack, let url = currentAudioURL else { return }
-        let enabled = SettingsManager.shared.automixEnabled && !isSwitchingAudioQuality && pendingSeek == nil
+        let automixOn = SettingsManager.shared.automixEnabled
+        let gaplessOn = !automixOn && SettingsManager.shared.gaplessPlaybackEnabled
+        let enabled = (automixOn || gaplessOn) && !isSwitchingAudioQuality && pendingSeek == nil
         let target = enabled ? autoMixTarget() : nil
         guard let target else {
             cancelAutoMixPreparation()
@@ -2887,7 +2918,8 @@ final class PlayerService: ObservableObject {
             outgoingDuration: duration,
             outgoingProgress: livePlaybackTime,
             incoming: target,
-            configuration: AutoMixPreferences.shared.configuration)
+            configuration: AutoMixPreferences.shared.configuration,
+            gaplessOnly: gaplessOn)
     }
 
     /// Drops a preparation that has not started; a running hand-over goes on.
@@ -3019,7 +3051,7 @@ final class PlayerService: ObservableObject {
         }
         PlaybackDiagnostics.note("automix handoff \(context.outgoingTrackID)->\(track.id) "
             + "source=\(incoming.externalSourceID?.rawValue ?? "official") local=\(incoming.isLocal)")
-        scrobbleIfNeeded(completed: true)
+        scrobbleIfNeeded(completed: !isManualGaplessPromote)
 
         releaseOutgoingResources()
         outgoingResources = (audioCacheLease, offlinePlaybackLease, streamCache)

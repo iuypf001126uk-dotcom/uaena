@@ -232,15 +232,11 @@ private struct QualityBubbleCard: View {
         }
         .padding(.vertical, 8)
         .frame(width: 292)
-        // 149：去掉灰色实底——高透毛玻璃（ultraThinMaterial 真模糊，
-        // 材质不透明度 0.72→0.45）叠一层深色面，背景歌词隐约透出、
-        // 不再灰蒙蒙，白字在深浅背景上都可读。
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(.ultraThinMaterial).opacity(GlassSurfaceStyle.bubbleMaterialOpacity)
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color.black.opacity(GlassSurfaceStyle.bubbleFaceOpacity))
-        }
+        // 167：与「切换音源」弹窗同一套高透毛玻璃。iOS 16.4+ 由
+        // QualityBubblePresentation 的 presentationBackground 承接整块
+        // 气泡底（系统 popover 灰底被替换，不再叠灰）；卡片自身不再
+        // 叠一层材质，避免双层变灰。低版本/macOS 回退卡片自带同参数底。
+        .modifier(QualityBubbleCardBackground())
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
@@ -258,19 +254,58 @@ private struct QualityBubbleCard: View {
 
 /// 气泡卡在 iPhone 上也保持 popover 形态（16.4+），高透毛玻璃底；
 /// 低版本回退系统 popover/sheet 形态，内容不变。
+/// 167：原 presentationBackground(.clear) 在真机上没有清掉系统
+/// popover 的浅灰底，卡片材质叠在灰底上成了灰色近不透明（IMG_6571），
+/// 与「切换音源」弹窗（IMG_6570 高透）不一致。改把同一套
+/// GlassSurfaceStyle 气泡参数（ultraThinMaterial 0.45 + 黑面 0.16）
+/// 直接作为 presentationBackground，整块替换系统底（含箭头），
+/// 透底程度与切换音源弹窗一致，白字保持清晰。
 private struct QualityBubblePresentation: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 16.4, *) {
             content
                 .presentationCompactAdaptation(.popover)
-                .presentationBackground(.clear)
+                .presentationBackground {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                            .opacity(GlassSurfaceStyle.bubbleMaterialOpacity)
+                        Rectangle().fill(Color.black.opacity(GlassSurfaceStyle.bubbleFaceOpacity))
+                    }
+                    .ignoresSafeArea()
+                }
         } else {
             content
         }
         #else
         content
         #endif
+    }
+}
+
+/// 卡片自带底：仅低版本 iOS / macOS 回退时使用，参数与
+/// presentationBackground 同一真源；iOS 16.4+ 不叠加。
+private struct QualityBubbleCardBackground: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 16.4, *) {
+            content
+        } else {
+            content.background { bubbleBackground }
+        }
+        #else
+        content.background { bubbleBackground }
+        #endif
+    }
+
+    private var bubbleBackground: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(.ultraThinMaterial).opacity(GlassSurfaceStyle.bubbleMaterialOpacity)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(GlassSurfaceStyle.bubbleFaceOpacity))
+        }
     }
 }
 

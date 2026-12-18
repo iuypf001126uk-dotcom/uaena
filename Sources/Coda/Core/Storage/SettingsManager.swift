@@ -247,6 +247,7 @@ final class SettingsManager: ObservableObject {
         static let searchHistory = "settings.searchHistory"
         static let desktopLyrics = "settings.showDesktopLyrics"
         static let automix = "settings.automixEnabled"
+        static let gaplessPlaybackEnabled = "settings.gaplessPlaybackEnabled"
         static let loudnessCompensation = "settings.loudnessCompensation"
         /// Removed with the old macOS AutoMix stack, deleted at launch.
         static let legacyAutoMixKeys = [
@@ -519,7 +520,22 @@ final class SettingsManager: ObservableObject {
         didSet {
             RunLog.setting("AutoMix", oldValue, automixEnabled)
             UserDefaults.standard.set(automixEnabled, forKey: Keys.automix)
+            if automixEnabled && gaplessPlaybackEnabled {
+                gaplessPlaybackEnabled = false
+            }
             AudioStudioManager.shared.broadcast()
+        }
+    }
+
+    /// 167 真无缝：单引擎 0ms 无间隙衔接（无交叉淡化/变速），与 AutoMix 互斥。
+    /// 默认开启（AutoMix 已开时不抢）；设置里可关。
+    @Published var gaplessPlaybackEnabled: Bool {
+        didSet {
+            RunLog.setting("无间隙播放", oldValue, gaplessPlaybackEnabled)
+            UserDefaults.standard.set(gaplessPlaybackEnabled, forKey: Keys.gaplessPlaybackEnabled)
+            if gaplessPlaybackEnabled && automixEnabled {
+                automixEnabled = false
+            }
         }
     }
 
@@ -1040,6 +1056,7 @@ final class SettingsManager: ObservableObject {
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? false
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         automixEnabled = defaults.object(forKey: Keys.automix) as? Bool ?? false
+        gaplessPlaybackEnabled = (defaults.object(forKey: Keys.gaplessPlaybackEnabled) as? Bool ?? true) && !automixEnabled
         loudnessCompensationEnabled = defaults.object(forKey: Keys.loudnessCompensation) as? Bool ?? true
         Keys.legacyAutoMixKeys.forEach { key in
             if key != Keys.loudnessCompensation { defaults.removeObject(forKey: key) }
