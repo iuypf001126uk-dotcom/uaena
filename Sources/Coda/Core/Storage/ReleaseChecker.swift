@@ -95,14 +95,18 @@ struct RemoteUpdateConfig: Decodable {
     }
     static let fallback = RemoteUpdateConfig(update: nil)
     static func fetch() async -> RemoteUpdateConfig {
-        let url = URL(string: "https://raw.githubusercontent.com/\(CodaIdentity.releaseRepository)/main/remote-config.json")!
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let cfg = try? JSONDecoder().decode(RemoteUpdateConfig.self, from: data)
-        else { return .fallback }
-        return cfg
+        // 169：remote-config 改指自有服务器（dls 为主、i 回退）；
+        // 都拉不到返回 fallback 软更新默认（fail-open，绝不挡使用）。
+        for url in CodaIdentity.remoteConfigURLs {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 8
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let cfg = try? JSONDecoder().decode(RemoteUpdateConfig.self, from: data)
+            else { continue }
+            return cfg
+        }
+        return .fallback
     }
 }

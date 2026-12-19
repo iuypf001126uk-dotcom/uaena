@@ -174,6 +174,20 @@ final class CustomSourceStore: ObservableObject {
                 changed = true
                 RunLog.info(.source, "预置音源升版 \(item.name) → \(item.version)")
             }
+            // 169：预置源来源链接回填。168 及以前预置条目无 sourceURL，
+            // 每日自动更新只处理有来源链接的源；同版本升版通道不会替换
+            // 条目，老安装升上来必须在这里补上包内 sourceURL 才接得上
+            // 自动更新。只补 preset-* 条目，不动脚本与启用状态；包内
+            // 无链接的（清理版上游含推广、禁止指回原版）保持无链接。
+            for item in payload.sources where item.id.hasPrefix("preset-") {
+                guard let address = item.sourceURL,
+                      let index = sources.firstIndex(where: { $0.id == item.id }),
+                      sources[index].sourceURL != address
+                else { continue }
+                sources[index].sourceURL = address
+                changed = true
+                RunLog.info(.source, "预置音源接上自动更新 \(item.name)")
+            }
             if changed {
                 sources = Self.enabledFirst(sources)
                 try JSONEncoder().encode(sources).write(to: fileURL, options: .atomic)

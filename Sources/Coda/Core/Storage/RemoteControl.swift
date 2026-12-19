@@ -1,7 +1,7 @@
 import Foundation
 
-/// 远程控制（最小外挂版）：助理改 uaena-fusion 仓库根目录 remote-config.json
-/// 并推送，App 启动与每小时拉取：日志上报开关、维护指令（立即上报日志/
+/// 远程控制（最小外挂版）：助理改自有服务器 remote-config.json
+/// （dls 为主、i 域名回退），App 启动与每小时拉取：日志上报开关、维护指令（立即上报日志/
 /// 清缓存/清日志，每条只执行一次）。更新开关由 ReleaseChecker 同读该文件。
 /// 拉不到用默认值。不执行任意代码，不碰账号凭据。
 @MainActor
@@ -45,9 +45,7 @@ public final class RemoteControl {
     private var timer: Timer?
     private static let executedKey = "uaena.remote.executedCommands"
 
-    private var configURL: URL {
-        URL(string: "https://raw.githubusercontent.com/\(CodaIdentity.releaseRepository)/main/remote-config.json")!
-    }
+    private var configURLs: [URL] { CodaIdentity.remoteConfigURLs }
 
     public func start() {
         guard timer == nil else { return }
@@ -63,13 +61,20 @@ public final class RemoteControl {
     func kick() { _Concurrency.Task { await refresh() } }
 
     func refresh() async {
-        var request = URLRequest(url: configURL)
-        request.timeoutInterval = 15
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let decoded = try? JSONDecoder().decode(Config.self, from: data)
-        else { return }
+        // 169：dls 为主、i 域名回退；都拉不到保持默认值（fail-open）。
+        var decoded: Config?
+        for url in configURLs {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let cfg = try? JSONDecoder().decode(Config.self, from: data)
+            else { continue }
+            decoded = cfg
+            break
+        }
+        guard let decoded else { return }
         LogUploader.shared.remoteEnabled = decoded.logUpload?.enabled
         UaenaTogetherManager.shared.applyRemoteConfig(enabled: decoded.together?.enabled, baseUrl: decoded.together?.baseUrl)
         if let enabled = decoded.xiangsheng?.enabled {

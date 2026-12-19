@@ -44,4 +44,12 @@ enum CodaIdentity {
     static var releaseRepository: String {
         Bundle.main.object(forInfoDictionaryKey: "CodaReleaseRepository") as? String ?? "iuypf001126uk-dotcom/uaena-fusion"
     }
+
+    /// 169：remote-config 改指自有服务器（dls 为主、i 域名回退）。
+    /// 此前指 GitHub raw，正式仓转 private 后 404，远程开关全部失效。
+    /// 拉不到一律走默认（fail-open），绝不挡使用。
+    static let remoteConfigURLs: [URL] = [
+        URL(string: "https://dls.zxcvbnm123.kdns.fr/remote-config.json")!,
+        URL(string: "https://i.zxcvbnm123.kdns.fr/remote-config.json")!,
+    ]
 }
