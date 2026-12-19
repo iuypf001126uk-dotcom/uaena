@@ -70,7 +70,7 @@ struct BottomBarLiveTrackLabels: View {
     }
 
     var body: some View {
-        _ = lyricTick
+        let _ = lyricTick
         let liveLyric = Self.resolvedLiveLyric(
             enabled: liveLyricsEnabled,
             lyrics: lyrics,

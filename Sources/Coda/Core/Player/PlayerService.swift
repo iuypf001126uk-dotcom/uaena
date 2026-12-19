@@ -301,6 +301,33 @@ final class PlayerService: ObservableObject {
 
     var hasCurrentTrack: Bool { currentTrack != nil }
 
+    /// True when the current audio route is carrying a voice/microphone
+    /// session (WeChat/QQ voice, dictation, calls): an HFP/Bluetooth mic or
+    /// headset mic is in the route. While true we must not reclaim or
+    /// reactivate the playback session, or we hijack the other app's mic.
+    static func isIOSRouteUsingVoiceMicrophone() -> Bool {
+        #if os(iOS)
+        let route = AVAudioSession.sharedInstance().currentRoute
+        let voicePorts: Set<AVAudioSession.Port> = [.bluetoothHFP, .headsetMic]
+        if route.inputs.contains(where: { voicePorts.contains($0.portType) }) {
+            return true
+        }
+        if route.outputs.contains(where: { $0.portType == .bluetoothHFP }) {
+            return true
+        }
+        // A playAndRecord-style category with an active built-in mic input
+        // means another app is recording (voice message / dictation).
+        let session = AVAudioSession.sharedInstance()
+        if session.category == .playAndRecord,
+           route.inputs.contains(where: { $0.portType == .builtInMic }) {
+            return true
+        }
+        return false
+        #else
+        return false
+        #endif
+    }
+
     // MARK: - Engine
 
     private let engine = AudioPlaybackEngine()
@@ -1980,6 +2007,10 @@ final class PlayerService: ObservableObject {
     private var isManualGaplessPromote = false
 
     private func advanceToNext(userInitiated: Bool) {
+        // Capture the outgoing track/position before startPlaying resets
+        // progress, for the roaming transition record at the end.
+        let outgoingTrack = currentTrack
+        let outgoingSeconds = progress
         if pendingQishuiScene != nil { cancelQishuiFeedLoad() }
         // 167 真无缝：手动下一首时若下一首已预载就绪，直接零延迟提升。
         if userInitiated, isPlaying, SettingsManager.shared.gaplessPlaybackEnabled,
