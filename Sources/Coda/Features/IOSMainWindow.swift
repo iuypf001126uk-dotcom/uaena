@@ -819,16 +819,16 @@ private final class IOSRootChromeSettings: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
 
     init(settings: SettingsManager = .shared) {
-        safariCompactBottomBar = chromeSettings.safariCompactBottomBar
-        mergeBottomBar = chromeSettings.mergeBottomBar
-        appearance = chromeSettings.appearance
-        lowPowerMode = chromeSettings.lowPowerMode
-        keepNowPlayingAwake = chromeSettings.keepNowPlayingAwake
-        dynamicIslandPullDownEnabled = chromeSettings.dynamicIslandPullDownEnabled
-        xiangshengVisible = chromeSettings.xiangshengVisible
-        qupuVisible = chromeSettings.qupuVisible
-        showMainWindowAmbientBackground = chromeSettings.showMainWindowAmbientBackground
-        mainWindowAmbientBackgroundIntensity = chromeSettings.mainWindowAmbientBackgroundIntensity
+        safariCompactBottomBar = settings.safariCompactBottomBar
+        mergeBottomBar = settings.mergeBottomBar
+        appearance = settings.appearance
+        lowPowerMode = settings.lowPowerMode
+        keepNowPlayingAwake = settings.keepNowPlayingAwake
+        dynamicIslandPullDownEnabled = settings.dynamicIslandPullDownEnabled
+        xiangshengVisible = settings.xiangshengVisible
+        qupuVisible = settings.qupuVisible
+        showMainWindowAmbientBackground = settings.showMainWindowAmbientBackground
+        mainWindowAmbientBackgroundIntensity = settings.mainWindowAmbientBackgroundIntensity
         settings.$safariCompactBottomBar.removeDuplicates().sink { [weak self] in self?.safariCompactBottomBar = $0 }.store(in: &cancellables)
         settings.$mergeBottomBar.removeDuplicates().sink { [weak self] in self?.mergeBottomBar = $0 }.store(in: &cancellables)
         settings.$appearance.removeDuplicates().sink { [weak self] in self?.appearance = $0 }.store(in: &cancellables)
@@ -851,7 +851,7 @@ private final class IOSRootAccountSession: ObservableObject {
     @Published private(set) var sessionRevision: UUID
     private var cancellables: Set<AnyCancellable> = []
     init(account: AccountStore = .shared) {
-        sessionRevision = accountSession.sessionRevision
+        sessionRevision = account.sessionRevision
         account.$sessionRevision.removeDuplicates()
             .sink { [weak self] in self?.sessionRevision = $0 }
             .store(in: &cancellables)
