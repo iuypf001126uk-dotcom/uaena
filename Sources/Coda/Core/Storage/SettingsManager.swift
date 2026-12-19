@@ -403,6 +403,7 @@ final class SettingsManager: ObservableObject {
         static let ripple2Density = "settings.ripple2Density"
         static let ripple2Duration = "settings.ripple2Duration"
         static let ripple2Softness = "settings.ripple2Softness"
+        static let titleMarqueeEnabled = "settings.titleMarqueeEnabled"
     }
 
     /// The tier the current network asks for. Set by the network's slider;
@@ -979,6 +980,14 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// Long track titles scroll as a marquee in the bottom bar / player.
+    /// Default on; low-power mode suppresses it at the call sites.
+    @Published var titleMarqueeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(titleMarqueeEnabled, forKey: Keys.titleMarqueeEnabled)
+        }
+    }
+
     @Published private(set) var collapsedLibraryProviders: Set<String> {
         didSet {
             UserDefaults.standard.set(Array(collapsedLibraryProviders).sorted(), forKey: Keys.collapsedLibraryProviders)
@@ -1409,6 +1418,7 @@ final class SettingsManager: ObservableObject {
         carPlayDynamicLyricsPromptEnabled = defaults.object(forKey: Keys.carPlayDynamicLyricsPromptEnabled) as? Bool ?? true
         directLikeToTrackPlatform = defaults.object(forKey: Keys.directLikeToTrackPlatform) as? Bool ?? true
         lowPowerMode = defaults.object(forKey: Keys.lowPowerMode) as? Bool ?? false
+        titleMarqueeEnabled = defaults.object(forKey: Keys.titleMarqueeEnabled) as? Bool ?? true
         collapsedLibraryProviders = Set(defaults.stringArray(forKey: Keys.collapsedLibraryProviders) ?? [])
         mergedCollectionEnabled = defaults.object(forKey: Keys.mergedCollectionEnabled) as? Bool ?? true
         mergedCollectionIncludeAllLiked = defaults.object(forKey: Keys.mergedCollectionIncludeAllLiked) as? Bool ?? true
