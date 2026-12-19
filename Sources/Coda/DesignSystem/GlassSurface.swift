@@ -22,9 +22,11 @@ enum GlassSurfaceStyle {
     static var floatingExtraFaceOpacity: Double { chromeExtraFaceOpacity + 0.19 }
     /// 悬浮胶囊面色（一起听胶囊 thinMaterial 上的面色）。
     static var floatingFaceOpacity: Double { chromeExtraFaceOpacity + 0.14 }
-    /// 音质气泡材质不透明度（149 定版 0.45）与深色面。
-    static let bubbleMaterialOpacity = 0.45
-    static let bubbleFaceOpacity = 0.16
+    /// 音质气泡材质与深色面（173 全端去灰玻璃）：ultraThinMaterial
+    /// 在深色底上渲染成浅灰，0.45 材质+0.16 黑面叠出灰玻璃（IMG_6613）。
+    /// 降材质、加深面色，改深色半透明液态玻璃，白字保持清晰。
+    static let bubbleMaterialOpacity = 0.16
+    static let bubbleFaceOpacity = 0.42
     /// 音源优选等 sheet 的 tint 面（154 定版 0.38，强模糊防透底重叠）。
     static let sheetTintOpacity = 0.38
     /// 谱页/深色谱面底（曲谱六线谱面，与全局玻璃同源派生）。

@@ -18,7 +18,7 @@ extension LibraryAccountEntry {
         let mode = AggregateMode.shared, account = AccountStore.shared
         return mode.providers.compactMap { provider in
             if provider == account.provider, let profile = account.profile {
-                return LibraryAccountEntry(provider: provider, nickname: profile.nickname, avatarURL: profile.avatarUrl)
+                return LibraryAccountEntry(provider: provider, nickname: profile.nickname, avatarURL: profile.avatarUrl.flatMap { $0.isEmpty ? nil : $0 } ?? mode.account(of: provider)?.avatarURL)
             }
             guard let item = mode.account(of: provider) else { return nil }
             return LibraryAccountEntry(provider: provider, nickname: item.nickname, avatarURL: item.avatarURL)
@@ -106,7 +106,10 @@ struct LibraryAccountHeader: View {
     /// 页面不可见/后台/减动效时停传感器与动画时钟，防功耗。
     private var avatarRow: some View {
         let count = max(selectedProviders.count, 1)
-        let available = width > 0 ? width : 360
+        // 173 流体范围只限原头像排本身（count×88+间距，居中），
+        // 不用整页宽度——iPad 横屏整页约 1100pt 会把头像甩散全屏。
+        let rowWidth = CGFloat(count) * 88 + CGFloat(count - 1) * 12
+        let available = min(width > 0 ? width : 360, rowWidth)
         let itemWidth = min(88, max(62, (available - CGFloat(count - 1) * 12) / CGFloat(count)))
         let side = min(72, max(52, itemWidth - 14))
         let itemHeight = side + 25
@@ -121,8 +124,7 @@ struct LibraryAccountHeader: View {
                         .offset(fluid.offset(at: index))
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: areaHeight)
+            .frame(width: available, height: areaHeight)
             .onChange(of: context.date) { _ in
                 fluid.step(now: context.date, count: count,
                            area: CGSize(width: available, height: areaHeight),
@@ -361,6 +363,17 @@ final class FluidAvatarEngine {
             motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
                 guard let self, let g = data?.gravity else { return }
                 self.gravity = Self.screenGravity(g)
+                // 摇晃跟随：用户加速度给冲量，头像随晃动滚动。
+                if let ua = data?.userAcceleration {
+                    let a = Self.screenGravity(ua)
+                    if hypot(a.dx, a.dy) > 0.18 {
+                        for i in self.velocities.indices {
+                            self.velocities[i].dx += a.dx * 240
+                            self.velocities[i].dy += a.dy * 240
+                        }
+                        self.setSettled(false)
+                    }
+                }
                 if hypot(self.gravity.dx - self.lastGravity.dx,
                          self.gravity.dy - self.lastGravity.dy) > 0.04 {
                     self.lastGravity = self.gravity
@@ -392,6 +405,14 @@ final class FluidAvatarEngine {
 
     func step(now: Date, count: Int, area: CGSize, item: CGSize) {
         guard count > 0, area.width > 0, area.height > 0 else { return }
+        // 区域尺寸显著变化（旋转/宽度迟到）按比例缩放位置，不跳变不甩出。
+        if areaSize.width > 0, areaSize.height > 0,
+           abs(area.width - areaSize.width) > 1 || abs(area.height - areaSize.height) > 1,
+           positions.count == count {
+            let sx = area.width / areaSize.width, sy = area.height / areaSize.height
+            positions = positions.map { CGPoint(x: $0.x * sx, y: $0.y * sy) }
+            setSettled(false)
+        }
         areaSize = area
         if positions.count != count {
             // 初始散布在范围内（非固定排位），随后完全自由流动。
@@ -410,12 +431,12 @@ final class FluidAvatarEngine {
         let dt = min(max(now.timeIntervalSince(lastStep ?? now), 0), 1.0 / 20)
         lastStep = now
         guard dt > 0 else { return }
-        // 重力驱动（无锚点弹簧）：倾斜到哪流到哪；轻微浮力让静止时
-        // 缓慢上浮贴边后停帧，不无休止漂移耗电。
+        // 173 重力掉落（用户定版）：无浮力，头像受重力往下掉落堆叠，
+        // 倾斜随重力方向滚动，摇晃由 userAcceleration 冲量跟随。
         for i in 0..<count {
             var v = velocities[i]
             v.dx += gravity.dx * 900 * dt
-            v.dy += (gravity.dy * 900 - 18) * dt
+            v.dy += gravity.dy * 900 * dt
             let damp = pow(0.25, dt) // 水中拖曳
             v.dx *= damp; v.dy *= damp
             let speed = hypot(v.dx, v.dy)
@@ -427,7 +448,7 @@ final class FluidAvatarEngine {
                                  height: 1 + (squeezes[i].height - 1) * 0.82)
         }
         // 碰撞：推开不重叠 + 挤压变形（沿法向压扁、切向鼓起）
-        let radius = item.width * 0.40
+        let radius = item.width / 2
         if count > 1 {
             for i in 0..<(count - 1) {
                 for j in (i + 1)..<count {
