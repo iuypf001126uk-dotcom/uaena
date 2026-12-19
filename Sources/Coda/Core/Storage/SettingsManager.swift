@@ -1434,18 +1434,21 @@ final class SettingsManager: ObservableObject {
         // OFF, ripple cover transition OFF, like-sync OFF, AI stems OFF.
         enhancedFeaturesEnabled = defaults.object(forKey: Keys.enhancedFeaturesEnabled) as? Bool ?? true
         safariBarScrollCollapseEnabled = defaults.object(forKey: Keys.safariBarScrollCollapseEnabled) as? Bool ?? true
+        let storedCompact = defaults.object(forKey: Keys.safariCompactBottomBar) as? Bool ?? false
         if let rawStyle = defaults.string(forKey: Keys.iosBottomBarStyle) {
+            let resolvedStyle: IOSBottomBarStyle
             if let parsedStyle = IOSBottomBarStyle(rawValue: rawStyle) {
-                iosBottomBarStyle = parsedStyle
+                resolvedStyle = parsedStyle
             } else if rawStyle == "heartbeatExpandable" {
-                iosBottomBarStyle = .appleMusicCollapsible
+                resolvedStyle = .appleMusicCollapsible
                 defaults.set(IOSBottomBarStyle.appleMusicCollapsible.rawValue, forKey: Keys.iosBottomBarStyle)
             } else {
-                iosBottomBarStyle = .native
+                resolvedStyle = .native
             }
-            safariCompactBottomBar = iosBottomBarStyle != .native
+            iosBottomBarStyle = resolvedStyle
+            safariCompactBottomBar = resolvedStyle != .native
         } else {
-            iosBottomBarStyle = safariCompactBottomBar ? .safariCompact : .native
+            iosBottomBarStyle = storedCompact ? .safariCompact : .native
         }
         aggregateRoamingEnabled = defaults.object(forKey: Keys.aggregateRoamingEnabled) as? Bool ?? true
         aggregateRoamingProviders = defaults.stringArray(forKey: Keys.aggregateRoamingProviders) ?? []
