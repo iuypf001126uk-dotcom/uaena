@@ -602,6 +602,8 @@ struct MusicLibraryHeader: View {
     /// Overrides the switcher's meaning of nil (e.g. every platform's cloud).
     var historyAll: (title: String, icon: String, menuTitle: String, id: String)? = nil
     var clear: (() -> Void)? = nil
+    /// 171：最近播放/我喜欢整体下载入口（owner+集合名），nil 不显示。
+    var downloadCollection: (owner: String, name: String)? = nil
     let play: () -> Void
 
     @State private var searchFocused = false
@@ -657,6 +659,10 @@ struct MusicLibraryHeader: View {
                 Button(action: selectDownloads) { Label("选择", systemImage: "checkmark.circle") }
                     .disabled(tracks.isEmpty)
                     .accessibilityIdentifier("select-downloads")
+            }
+            if let downloadCollection, !tracks.isEmpty {
+                DownloadCollectionButton(tracks: tracks, owner: downloadCollection.owner,
+                                         name: downloadCollection.name, menuPresentation: true)
             }
             if let upload, !uploadTargets.isEmpty {
                 uploadActions(upload)

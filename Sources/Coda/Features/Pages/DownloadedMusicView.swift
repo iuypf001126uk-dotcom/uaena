@@ -458,10 +458,18 @@ struct DownloadCollectionButton: View {
         !tracks.isEmpty && Set(tracks.map(\.id)).count == downloadedIDs.count
     }
     private var removalTitle: String {
-        owner.hasPrefix("album:") ? String(localized: "要移除此专辑的所有下载吗？") : String(localized: "要移除此歌单的所有下载吗？")
+        if owner.hasPrefix("album:") { return String(localized: "要移除此专辑的所有下载吗？") }
+        if owner.hasPrefix("liked:") { return String(localized: "要移除「我喜欢」的全部下载吗？") }
+        if owner.hasPrefix("recents:") { return String(localized: "要移除「最近播放」的全部下载吗？") }
+        if owner.hasPrefix("cache-saved") { return String(localized: "要移除缓存转存的全部下载吗？") }
+        return String(localized: "要移除此歌单的所有下载吗？")
     }
     private var removalAction: String {
-        owner.hasPrefix("album:") ? String(localized: "移除专辑下载") : String(localized: "移除歌单下载")
+        if owner.hasPrefix("album:") { return String(localized: "移除专辑下载") }
+        if owner.hasPrefix("liked:") || owner.hasPrefix("recents:") || owner.hasPrefix("cache-saved") {
+            return String(localized: "移除全部下载")
+        }
+        return String(localized: "移除歌单下载")
     }
     private var isActive: Bool { collectionJobs.contains { $0.status.isInProgress } }
     private var canResume: Bool { collectionJobs.contains { $0.status.canResume && $0.status != .waitingNetwork } }

@@ -1153,6 +1153,35 @@ final class DownloadManager: ObservableObject {
         try? await metadata.pruneUnused(audio: store, protectedTracks: [scope: cachedTrackIDs.union(pending)])
     }
 
+    /// 171（zhay1 saveCachedTracksToDownloads 思路）：把歌曲缓存里已有、
+    /// 尚未正式下载的歌批量转存为下载。纯本地：prepare 先走
+    /// reusableDescriptor 把缓存音频提升为下载保留，不联网；音质与缓存
+    /// 不匹配的少数会排队等 Wi-Fi 补下（allowsMetered=false 不走蜂窝）。
+    /// 返回实际入队首数。缓存本身不动，「缓存私有、下载显式保留」不变。
+    @discardableResult
+    func saveCachedTracksToDownloads(quality: String) async -> Int {
+        await start()
+        guard isReady else { return 0 }
+        await refreshCachedTracks()
+        let pending = Set(pendingJobs.map(\.track.id))
+        let candidates = cachedTrackIDs.subtracting(downloadedTrackIDs).subtracting(pending)
+        guard !candidates.isEmpty else { return 0 }
+        var tracks: [Track] = []
+        tracks.reserveCapacity(candidates.count)
+        for id in candidates.sorted() {
+            if let track = await metadataReader(id, scope)
+                ?? catalog.jobs.first(where: { $0.track.id == id })?.track {
+                tracks.append(track)
+            }
+        }
+        guard !tracks.isEmpty else { return 0 }
+        let ok = await enqueue(tracks: tracks, owner: "cache-saved",
+                               name: String(localized: "缓存转存"),
+                               quality: quality, allowsMetered: false)
+        if ok { await refreshCachedTracks() }
+        return ok ? tracks.count : 0
+    }
+
     func refreshCachedTracks() async {
         let ids = await cachedTracks()
         guard ids != cachedTrackIDs else { return }

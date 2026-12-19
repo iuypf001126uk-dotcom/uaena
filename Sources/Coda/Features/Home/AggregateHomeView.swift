@@ -77,66 +77,13 @@ struct AggregateHomeView: View {
     }
 }
 
-/// 「专属精选推荐」: one row of tall cards across all platforms.
-private struct AggregateFeaturedRow: View, Equatable {
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawSlots == rhs.rawSlots && lhs.resetKey == rhs.resetKey
-    }
-
-    private let rawSlots: [AggregateFeatureSlot]
-    private let resetKey: String
-    private var phoneLayout = PhonePageLayout()
+/// 高潮速听胶囊叶子（171，91 ChorusQuickToggleChip 思路）：1Hz 倒计时只
+/// 重绘这颗胶囊，不再让整行精选卡每秒重 diff。
+private struct ChorusQuickToggleChip: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var chorusLocator = ChorusLocatorService.shared
-    @State private var draggedFeatureID: String?
-    @State private var lastReorderStamp: (from: String, to: String, time: TimeInterval)?
-
-    /// Before the first platform's page exists, the row is all placeholders.
-    init(slots: [AggregateFeatureSlot], resetKey: String) {
-        self.rawSlots = slots.isEmpty ? (0..<5).map { .placeholder(id: "initial\($0)") } : slots
-        self.resetKey = resetKey
-    }
-
-    private var slots: [AggregateFeatureSlot] {
-        settings.orderedFeatureSlots(rawSlots)
-    }
-
-    private var loadedFeatureIDs: [String] {
-        slots.compactMap { $0.feature?.id }
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.control) {
-            HStack(spacing: 8) {
-                Text("专属精选推荐")
-                    .font(Theme.Typography.sectionTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                chorusQuickPreviewPill
-                if !settings.featuredCardOrder.isEmpty {
-                    Button("恢复排序") {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            settings.resetFeaturedCardOrder()
-                        }
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, phoneLayout.contentInset)
-
-            if settings.compactFeaturedCards {
-                compactSquareGrid
-            } else {
-                tallHorizontalRow
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("aggregateFeaturedRow")
-    }
-
-    private var chorusQuickPreviewPill: some View {
         let enabled = settings.chorusPreviewModeEnabled
         let remaining = chorusLocator.previewRemainingSeconds
         let labelText: String = {
@@ -186,6 +133,65 @@ private struct AggregateFeaturedRow: View, Equatable {
         }
         .help("一键开启/关闭高潮速听连播（右键或长按可快速切换时长）")
         .accessibilityLabel(enabled ? "关闭高潮速听连播，长按切换时长" : "开启高潮速听连播，长按切换时长")
+    }
+}
+
+/// 「专属精选推荐」: one row of tall cards across all platforms.
+private struct AggregateFeaturedRow: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawSlots == rhs.rawSlots && lhs.resetKey == rhs.resetKey
+    }
+
+    private let rawSlots: [AggregateFeatureSlot]
+    private let resetKey: String
+    private var phoneLayout = PhonePageLayout()
+    @ObservedObject private var settings = SettingsManager.shared
+    @State private var draggedFeatureID: String?
+    @State private var lastReorderStamp: (from: String, to: String, time: TimeInterval)?
+
+    /// Before the first platform's page exists, the row is all placeholders.
+    init(slots: [AggregateFeatureSlot], resetKey: String) {
+        self.rawSlots = slots.isEmpty ? (0..<5).map { .placeholder(id: "initial\($0)") } : slots
+        self.resetKey = resetKey
+    }
+
+    private var slots: [AggregateFeatureSlot] {
+        settings.orderedFeatureSlots(rawSlots)
+    }
+
+    private var loadedFeatureIDs: [String] {
+        slots.compactMap { $0.feature?.id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+            HStack(spacing: 8) {
+                Text("专属精选推荐")
+                    .font(Theme.Typography.sectionTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                ChorusQuickToggleChip()
+                if !settings.featuredCardOrder.isEmpty {
+                    Button("恢复排序") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            settings.resetFeaturedCardOrder()
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, phoneLayout.contentInset)
+
+            if settings.compactFeaturedCards {
+                compactSquareGrid
+            } else {
+                tallHorizontalRow
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aggregateFeaturedRow")
     }
 
     private var tallHorizontalRow: some View {

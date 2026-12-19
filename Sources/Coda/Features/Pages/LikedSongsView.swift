@@ -72,7 +72,9 @@ struct LikedSongsView: View {
                                    filter: $filter, sort: $sort,
                                    historySource: $selection, historyProviders: lists.map(\.provider),
                                    historyAll: (String(localized: "全部平台"), "heart.fill",
-                                                String(localized: "红心来源"), "likedSourceMenu")) {
+                                                String(localized: "红心来源"), "likedSourceMenu"),
+                                   downloadCollection: (owner: "liked:\(provider.map { String($0.rawValue) } ?? "all")",
+                                                        name: String(localized: "我喜欢的音乐"))) {
                     if let single {
                         player.play(tracks: queue, source: .playlist(single.summary.id),
                                     context: .playlist(id: single.summary.id, name: single.summary.name))

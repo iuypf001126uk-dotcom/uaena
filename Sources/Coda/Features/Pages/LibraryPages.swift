@@ -72,7 +72,9 @@ private struct RecentsList: View {
                                    subtitle: provider?.name ?? String(localized: "本地"),
                                    filter: $filter, sort: $sort,
                                    historySource: $selection, historyProviders: providers,
-                                   clear: provider == nil && !records.isEmpty ? { confirmsClear = true } : nil) {
+                                   clear: provider == nil && !records.isEmpty ? { confirmsClear = true } : nil,
+                                   downloadCollection: (owner: "recents:\(provider.map { String($0.rawValue) } ?? "local")",
+                                                        name: String(localized: "最近播放"))) {
                     player.play(tracks: displayed.map(\.song), source: .none, context: .recents)
                 }
             }

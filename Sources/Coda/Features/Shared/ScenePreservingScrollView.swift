@@ -451,6 +451,10 @@ private final class SceneScrollPosition: NSObject, ObservableObject {
         }
     }
     private var leadingInset: CGFloat?
+    /// 171（91 去抖思路）：滚动 KVO 每帧都写 offset+store，0.5pt 内变化
+    /// 直接跳过，长列表 120Hz 滚动少掉绝大部分冗余写入。本地无上游的
+    /// TopScrollEdgeGlass 顶部渐隐消费者，clamp 120 那段不搬（属视觉功能）。
+    private var lastRecordedOffset: CGPoint?
     private var startsAtTop = false
     private var suspended = false
     private var restoring = false
@@ -496,7 +500,7 @@ private final class SceneScrollPosition: NSObject, ObservableObject {
             scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
                 guard let self, !self.applying, !self.followLeadingInset(of: scroll) else { return }
                 if self.restoring { self.scheduleRestore() }
-                else if !self.suspended && !self.startsAtTop { self.offset = self.recorded(scroll) }
+                else if !self.suspended && !self.startsAtTop { self.recordIfMoved(scroll) }
             },
             scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
                 if self?.restoring == true { self?.scheduleRestore() }
@@ -530,11 +534,24 @@ private final class SceneScrollPosition: NSObject, ObservableObject {
         settleWork?.cancel()
         restoring = false
         startsAtTop = false
-        offset = recorded(scroll)
+        recordIfMoved(scroll)
     }
 
     private func recorded(_ scroll: UIScrollView) -> CGPoint {
         CGPoint(x: scroll.contentOffset.x + scroll.adjustedContentInset.left, y: scroll.contentOffset.y)
+    }
+
+    /// Records the scroll position unless it moved less than 0.5pt since the
+    /// last record; restore accuracy is unaffected at that scale, and the
+    /// settle pass after restoring still writes the exact position.
+    private func recordIfMoved(_ scroll: UIScrollView) {
+        let current = recorded(scroll)
+        if let last = lastRecordedOffset,
+           abs(current.x - last.x) < 0.5, abs(current.y - last.y) < 0.5 {
+            return
+        }
+        lastRecordedOffset = current
+        offset = current
     }
 
     private func contentOffset(for saved: CGPoint, in scroll: UIScrollView) -> CGPoint {

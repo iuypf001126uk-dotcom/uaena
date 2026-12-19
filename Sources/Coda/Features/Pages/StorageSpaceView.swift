@@ -10,6 +10,8 @@ struct StorageSpaceSections: View {
     var automaticLimitMB: Int?
     let onManageDownloads: () -> Void
     @EnvironmentObject private var settings: SettingsManager
+    @ObservedObject private var downloads = DownloadManager.shared
+    @State private var savingCached = false
 
     var body: some View {
         Group {
@@ -73,6 +75,35 @@ struct StorageSpaceSections: View {
                 Toggle(isOn: $settings.enableAudioCache) {
                     Label("歌曲缓存", systemImage: "slider.horizontal.3")
                 }
+                // 171：缓存批量转本地下载（纯本地提升，不联网、不走蜂窝）。
+                Button {
+                    guard !savingCached else { return }
+                    savingCached = true
+                    Task {
+                        let count = await downloads.saveCachedTracksToDownloads(
+                            quality: settings.preferredDownloadQuality.rawValue)
+                        savingCached = false
+                        ToastCenter.shared.show(count > 0
+                            ? String(localized: "已将 \(count) 首缓存歌曲转存为下载")
+                            : String(localized: "没有可转存的缓存歌曲"))
+                        await model.reload()
+                    }
+                } label: {
+                    HStack {
+                        Label("缓存歌曲转存为下载", systemImage: "arrow.down.doc")
+                        Spacer()
+                        if savingCached {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("\(downloads.cachedTrackIDs.subtracting(downloads.downloadedTrackIDs).count) 首")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(savingCached)
+                .accessibilityIdentifier("storageSaveCachedToDownloads")
                 if settings.enableAudioCache {
                     Picker(selection: cacheLimitSelection) {
                         if let automaticLimitMB {
